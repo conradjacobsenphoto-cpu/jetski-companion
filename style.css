@@ -6,7 +6,8 @@ button{flex:1;min-width:30%;padding:13px 8px;border:0;border-radius:10px;backgro
 button.p{background:var(--a);color:#000;font-weight:600}button:disabled{opacity:.4}
 input,select,textarea{background:#0e141b;color:var(--t);border:1px solid #2b3644;border-radius:8px;padding:9px;font-size:15px;width:100%}
 input[type=checkbox]{width:auto;vertical-align:middle}input[type=range]{padding:0;border:0;background:none;accent-color:var(--a)}
-canvas#prev{width:233px;height:233px;border-radius:50%;display:block;margin:10px auto;background:#000}
+canvas#prev{width:300px;max-width:100%;aspect-ratio:1;border-radius:10px;display:block;margin:10px auto;background:#000}
+.bar{height:6px;border-radius:3px;background:#0e141b;margin:10px 0 4px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--a);transition:width .2s}
 small,.m{color:var(--m)}.ok{color:var(--g)}.bad{color:var(--r)}#log{font:12px monospace;color:var(--m);white-space:pre-wrap;max-height:120px;overflow:auto}
 #map{height:360px;border-radius:10px;margin:10px 0 6px;background:#0e141b}
 .leaflet-container{font:12px system-ui,sans-serif}

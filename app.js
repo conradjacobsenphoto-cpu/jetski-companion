@@ -1,6 +1,6 @@
 const SVC='8f1a0001-5c2e-4b7a-9d0e-3a6b7c8d9e10',CMD='8f1a0002-5c2e-4b7a-9d0e-3a6b7c8d9e10',MAP='8f1a0003-5c2e-4b7a-9d0e-3a6b7c8d9e10',STAT='8f1a0004-5c2e-4b7a-9d0e-3a6b7c8d9e10';
 const W=233,H=233;const $=id=>document.getElementById(id);const enc=new TextEncoder();
-let dev,cCmd,cMap,cStat,last=null,mapC=null,sending=false,chunk=500;
+let dev,cCmd,cMap,cStat,last=null,sending=false,chunk=500,mapWait=null,lastAuto=0;
 const log=s=>{$('log').textContent=(new Date().toLocaleTimeString()+' '+s+'\n'+$('log').textContent).slice(0,3000)};
 const store={get:(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
@@ -31,7 +31,8 @@ $('bDisc').onclick=()=>dev&&dev.gatt.disconnect();
 function onStatus(txt){
   let j;try{j=JSON.parse(txt)}catch(e){return}
   if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw)log('speedo firmware '+j.fw)}
-  if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);return}
+  if(j.mapres){if(mapWait)mapWait(j.mapres);else log('speedo: '+j.mapres.msg);return}
+  if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);if(j.mapc)log('speedo has a '+j.mapc.w+' px map');return}
   last=j;
   $('spd').textContent=(last.kmh*0.621371).toFixed(1)+' mph';$('sats').textContent=last.sats;
   $('pos').textContent=last.fix?last.lat.toFixed(5)+', '+last.lon.toFixed(5):'no fix';
@@ -42,7 +43,7 @@ function onStatus(txt){
     if($('follow').checked)map.panTo(ll,{animate:false});
     tideMaybe(last.lat,last.lon);
   }
-  if($('auto').checked&&last.fix&&!sending&&needMap())sendMap().catch(e=>{log('map: '+e.message);$('mapst').textContent='Map failed: '+e.message});
+  if($('auto').checked&&!sending&&needMap()&&Date.now()-lastAuto>120000){lastAuto=Date.now();sendMap(false).catch(e=>mapFail(e))}
 }
 
 // ---- Chart (Leaflet) -------------------------------------------------------------
@@ -54,9 +55,9 @@ const SEAMARK='https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png';
 const noaaParams=()=>JSON.stringify({ECDISParameters:{version:'10.6',DynamicParameters:{Parameter:[{name:'DisplayDepthUnits',value:+$('dunits').value},{name:'DisplayCategory',value:'1,2,4'}]}}});
 
 const prefs=store.get('prefs',{});
-['src','dunits','zoom'].forEach(k=>{if(prefs[k])$(k).value=prefs[k]});
+['src','dunits','zoom','msize'].forEach(k=>{if(prefs[k])$(k).value=prefs[k]});
 ['seamarks','follow','auto'].forEach(k=>{if(prefs[k]!==undefined)$(k).checked=prefs[k]});
-function savePrefs(){const p={};['src','dunits','zoom'].forEach(k=>p[k]=$(k).value);['seamarks','follow','auto'].forEach(k=>p[k]=$(k).checked);store.set('prefs',p)}
+function savePrefs(){const p={};['src','dunits','zoom','msize'].forEach(k=>p[k]=$(k).value);['seamarks','follow','auto'].forEach(k=>p[k]=$(k).checked);store.set('prefs',p)}
 
 const map=L.map('map').setView(store.get('view',[37.8,-122.4]),store.get('viewZ',13));
 map.on('moveend',()=>{const c=map.getCenter();store.set('view',[c.lat,c.lng]);store.set('viewZ',map.getZoom())});
@@ -75,9 +76,9 @@ function setMarks(){
   if($('seamarks').checked)marks=L.tileLayer(SEAMARK,{maxZoom:18,attribution:'OpenSeaMap'}).addTo(map);
 }
 setBase();setMarks();
-$('src').onchange=$('dunits').onchange=()=>{setBase();savePrefs();mapC=null};
-$('seamarks').onchange=()=>{setMarks();savePrefs();mapC=null};
-$('follow').onchange=$('auto').onchange=$('zoom').onchange=savePrefs;
+$('src').onchange=$('dunits').onchange=()=>{setBase();savePrefs()};
+$('seamarks').onchange=()=>{setMarks();savePrefs()};
+$('follow').onchange=$('auto').onchange=$('zoom').onchange=$('msize').onchange=savePrefs;
 
 // ---- Waypoints -------------------------------------------------------------------
 const green=L.divIcon({className:'',html:'<div style="width:18px;height:18px;border-radius:50%;background:#28e65a;border:3px solid #fff;box-shadow:0 0 4px #000"></div>',iconSize:[18,18],iconAnchor:[9,9]});
@@ -161,75 +162,89 @@ function showTide(){
 setInterval(()=>{if(tideHL)showTide()},5*60000);
 map.whenReady(()=>{const c=map.getCenter();tideMaybe(c.lat,c.lng)});
 
-// ---- Map image for the speedo -----------------------------------------------------
-function needMap(){if(!mapC||!last.map)return true;
-  const dx=(last.lon-mapC.lon)*Math.cos(mapC.lat*Math.PI/180)*111320,dy=(last.lat-mapC.lat)*110540;
-  return Math.hypot(dx,dy)>mapC.mpp*W*0.25||mapC.z!=+$('zoom').value||mapC.src!=$('src').value}
+// ---- Map for the speedo ------------------------------------------------------------
+// One big chart (PNG, 64-colour palette) is stored on the speedo, which scrolls it with
+// its GPS. Every packet is acknowledged (write with response) and the speedo reports
+// whether the whole file arrived and decoded.
+// Map pixel = web-map zoom (z-1) pixel; the speedo shows each map pixel as 2x2.
+function needMap(){
+  if(!last||!conn())return false;
+  if(!last.map)return true;                              // speedo has no map at all
+  return last.fix&&last.edge!==undefined&&(+last.edge<0||+last.edge<0.15);  // off the map / near the edge
+}
 const lon2x=(lon,z)=>(lon+180)/360*256*2**z;
 const lat2y=(lat,z)=>{const r=lat*Math.PI/180;return(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*256*2**z};
 function loadImg(src){return new Promise((ok,no)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=()=>no(new Error('could not load '+src.split('?')[0]));i.src=src})}
-async function drawTiles(g,tpl,lat,lon,z,maxNative){
+async function drawTiles(g,tpl,lat,lon,z,maxNative,N){
   const zz=Math.min(z,maxNative||z),s=2**(z-zz);           // overzoom by scaling
-  const px=lon2x(lon,z)-W/2,py=lat2y(lat,z)-H/2,ts=256*s,jobs=[];
-  for(let tx=Math.floor(px/ts);tx<=Math.floor((px+W)/ts);tx++)for(let ty=Math.floor(py/ts);ty<=Math.floor((py+H)/ts);ty++){
+  const px=lon2x(lon,z)-N/2,py=lat2y(lat,z)-N/2,ts=256*s,jobs=[];
+  for(let tx=Math.floor(px/ts);tx<=Math.floor((px+N)/ts);tx++)for(let ty=Math.floor(py/ts);ty<=Math.floor((py+N)/ts);ty++){
     const n=2**zz,url=tpl.replace('{z}',zz).replace('{x}',((tx%n)+n)%n).replace('{y}',ty);
     jobs.push(loadImg(url).then(im=>g.drawImage(im,tx*ts-px,ty*ts-py,ts,ts)).catch(e=>log(e.message)));
   }
   await Promise.all(jobs);
 }
-// 233 px on the speedo covers the same ground as 466 px of web-map zoom z, i.e. zoom z-1
-// at 1:1, so chart text stays crisp (the speedo shows it at 2x).
-async function renderForSpeedo(lat,lon,z){
-  const g=$('prev').getContext('2d'),zz=z-1,k=$('src').value;
-  g.fillStyle='#000';g.fillRect(0,0,W,H);
+async function renderChart(lat,lon,z,N){
+  const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),zz=z-1,k=$('src').value;
+  g.fillStyle='#000';g.fillRect(0,0,N,N);
   if(k==='noaa'){
     const R=6378137,mx=lon*Math.PI/180*R,my=R*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
-    const h=W/2*(2*Math.PI*R/256/2**zz);
+    const h=N/2*(2*Math.PI*R/256/2**zz);
     const u=NOAA+'?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS='+NOAA_LAYERS+'&STYLES=&CRS=EPSG:3857&BBOX='+[mx-h,my-h,mx+h,my+h].map(v=>v.toFixed(1)).join(',')+
-            '&WIDTH='+W+'&HEIGHT='+H+'&FORMAT=image/png&TRANSPARENT=FALSE&DisplayParams='+encodeURIComponent(noaaParams());
+            '&WIDTH='+N+'&HEIGHT='+N+'&FORMAT=image/png&TRANSPARENT=FALSE&DisplayParams='+encodeURIComponent(noaaParams());
     g.drawImage(await loadImg(u),0,0);
-  }else await drawTiles(g,TILES[k].url,lat,lon,zz,TILES[k].max);
-  if($('seamarks').checked)await drawTiles(g,SEAMARK,lat,lon,zz,18);
-  return g.getImageData(0,0,W,H).data;
+  }else await drawTiles(g,TILES[k].url,lat,lon,zz,TILES[k].max,N);
+  if($('seamarks').checked)await drawTiles(g,SEAMARK,lat,lon,zz,18,N);
+  // preview: whole chart + the area one screen shows (466 screen px = 233 map px)
+  const p=$('prev'),pg=p.getContext('2d'),S=p.width;pg.imageSmoothingQuality='high';pg.drawImage(c,0,0,S,S);
+  pg.strokeStyle='#ff9600';pg.lineWidth=2;pg.beginPath();pg.arc(S/2,S/2,S*116.5/N,0,7);pg.stroke();
+  return g.getImageData(0,0,N,N);
 }
-function toRGB565(d){const out=new Uint8Array(W*H*2);for(let i=0,j=0;i<d.length;i+=4,j+=2){
-  const v=((d[i]&0xF8)<<8)|((d[i+1]&0xFC)<<3)|(d[i+2]>>3);out[j]=v&255;out[j+1]=v>>8}return out}
 const phonePos=()=>new Promise(ok=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),()=>ok(null),{enableHighAccuracy:true,timeout:8000}):ok(null));
+const bar=f=>$('mapbar').style.width=Math.round(f*100)+'%';
+function mapFail(e){log('map: '+e.message);$('mapst').textContent='Map failed: '+e.message;bar(0)}
 
 async function sendMap(show){
   if(sending)return;
-  sending=true;const t0=performance.now();
+  sending=true;const t0=performance.now();bar(0);
   try{
     let lat,lon,from;
     if(last&&last.fix){lat=last.lat;lon=last.lon;from='speedo GPS'}
     else{
       $('mapst').textContent='Speedo has no GPS fix, using your phone\'s location…';
       const p=await phonePos();
-      if(p){[lat,lon]=p;from='phone location'}else{const c=map.getCenter();lat=c.lat;lon=c.lng;from='map centre'}
+      if(p){[lat,lon]=p;from='your phone\'s location'}else{const c=map.getCenter();lat=c.lat;lon=c.lng;from='the chart above'}
     }
-    const z=+$('zoom').value,mpp=156543.03392*Math.cos(lat*Math.PI/180)/2**(z-1);
-    $('mapst').textContent='Drawing chart ('+from+')…';
-    const px=toRGB565(await renderForSpeedo(lat,lon,z));
-    if(!conn()){$('mapst').textContent='Preview only (centred on '+from+'). Connect to send it to the speedo.';return}
-    await send({t:'map',w:W,h:H,lat,lon,mpp,len:px.length});
-    let off=0,n0=0;
-    while(off<px.length){
-      const n=Math.min(chunk-4,px.length-off);const pkt=new Uint8Array(n+4);
-      new DataView(pkt.buffer).setUint32(0,off,true);pkt.set(px.subarray(off,off+n),4);
-      try{await gatt(()=>cMap.writeValueWithoutResponse(pkt));off+=n}
-      catch(e){if(chunk>20){chunk=chunk>240?240:(chunk>180?180:20);log('chunk -> '+chunk)}else throw e}
-      if(++n0%20==0)$('mapst').textContent='Sending '+Math.round(off*100/px.length)+'%';
+    const z=+$('zoom').value,N=+$('msize').value,mpp=156543.03392*Math.cos(lat*Math.PI/180)/2**(z-1);
+    $('mapst').textContent='Drawing chart around '+from+'…';
+    const img=await renderChart(lat,lon,z,N);
+    const png=new Uint8Array(UPNG.encode([img.data.buffer],N,N,64));
+    const km=(N*mpp/1000).toFixed(1);
+    if(!conn()){$('mapst').textContent='Preview only: '+km+' km across, '+Math.round(png.length/1024)+' KB. Connect to send it.';return}
+    await send({t:'map',fmt:'png',len:png.length,lat,lon,mpp});
+    let off=0,n0=0,tl=performance.now();
+    while(off<png.length){
+      const n=Math.min(chunk-4,png.length-off);const pkt=new Uint8Array(n+4);
+      new DataView(pkt.buffer).setUint32(0,off,true);pkt.set(png.subarray(off,off+n),4);
+      try{await gatt(()=>cMap.writeValueWithResponse(pkt));off+=n}
+      catch(e){if(!conn())throw new Error('Bluetooth disconnected');if(chunk>100){chunk=chunk>240?240:(chunk>180?180:100);log('packet size -> '+chunk)}else throw e}
+      if(++n0%8==0||off>=png.length){bar(off/png.length);
+        const kbs=off/1024/((performance.now()-tl)/1000);
+        $('mapst').textContent='Sending '+Math.round(off/1024)+' of '+Math.round(png.length/1024)+' KB ('+kbs.toFixed(1)+' KB/s)…'}
     }
+    const res=new Promise(ok=>{mapWait=ok;setTimeout(()=>ok({ok:false,msg:'no answer from the speedo'}),20000)});
     await send({t:'map_end',show:!!show});
-    mapC={lat,lon,mpp,z,src:$('src').value};
-    $('mapst').textContent='Map sent in '+((performance.now()-t0)/1000).toFixed(1)+' s, centred on '+from+'.';
-  }finally{sending=false}
+    const r=await res;mapWait=null;
+    if(!r.ok)throw new Error('speedo says: '+r.msg);
+    $('mapst').textContent='✓ Speedo: '+r.msg+'. '+km+' km across, centred on '+from+', '+((performance.now()-t0)/1000).toFixed(0)+' s total.';
+    log('map ok: '+r.msg);
+  }finally{sending=false;mapWait=null}
 }
-$('bMap').onclick=()=>sendMap(true).catch(e=>{log(e.message);$('mapst').textContent='Map failed: '+e.message});
+$('bMap').onclick=()=>sendMap(true).catch(e=>mapFail(e));
 $('bShow').onclick=()=>send({t:'page',n:3});
 
 // ---- Colours ---------------------------------------------------------------------
-const TH=Object.assign({bg:'#000000',logo:'#ffd200',compass:'#00d2ff',speed:'#ffffff'},store.get('theme',{}));
+const TH=Object.assign({bg:'#000000',logo:'#ffd200',compass:'#00d2ff',speed:'#ffffff',wpt:'#28e65a'},store.get('theme',{}));
 let tsel='logo',tTimer=null;
 function hex2hsl(h){let r=parseInt(h.slice(1,3),16)/255,g=parseInt(h.slice(3,5),16)/255,b=parseInt(h.slice(5,7),16)/255;
   const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2;let hh=0,s=0;
@@ -244,7 +259,7 @@ function setColour(hex){TH[tsel]=hex.toLowerCase();$('tHex').value=TH[tsel];draw
 ['tH','tS','tL'].forEach(id=>$(id).oninput=()=>setColour(hsl2hex(+$('tH').value,+$('tS').value,+$('tL').value)));
 $('tHex').oninput=()=>{setColour($('tHex').value);syncSliders()};
 document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.chips button').forEach(x=>x.classList.remove('on'));b.classList.add('on');tsel=b.dataset.t;syncSliders()});
-['#ffd200','#ffffff','#000000','#00d2ff','#ff3b3b','#28e65a','#ff7a00','#b44dff','#0a1a3a','#1b1b1b'].forEach(c=>{
+['#ffd200','#ffffff','#000000','#28e65a','#00d2ff','#ff3b3b','#ff7a00','#b44dff','#0a1a3a','#1b1b1b'].forEach(c=>{
   const i=document.createElement('i');i.style.background=c;i.onclick=()=>{setColour(c);syncSliders()};$('swatches').appendChild(i)});
 function drawPreview(){
   const c=$('tprev'),g=c.getContext('2d'),S=c.width,cx=S/2,R=S/2-2,k=S/466;
@@ -257,9 +272,12 @@ function drawPreview(){
   g.textAlign='center';g.textBaseline='middle';
   g.fillStyle=TH.compass;g.font=`bold ${18*k*1.3}px system-ui`;g.fillText('020 N',cx,cx-135*k);
   g.fillStyle=TH.speed;g.font=`bold ${170*k}px system-ui`;g.fillText('42',cx,cx-12*k);
-  g.fillStyle=dim;g.font=`bold ${14*k*1.3}px system-ui`;g.fillText('MPH',cx,cx+92*k);
-  g.fillStyle='#28e65a';g.font=`bold ${18*k*1.3}px system-ui`;g.fillText('RAMP 1.24 mi',cx,cx+118*k);
+  g.fillStyle=dim;g.font=`bold ${14*k*1.3}px system-ui`;g.fillText('MPH',cx,cx+98*k);
+  g.fillStyle=TH.wpt;g.font=`bold ${18*k*1.3}px system-ui`;g.fillText('RAMP 1.24 mi',cx,cx+124*k);
   g.fillStyle=TH.logo;g.font=`900 italic ${26*k*1.3}px system-ui`;g.fillText('SEA-DOO',cx,cx+150*k);
+  // the waypoint marker on the ring
+  const wa=(55-20-90)*Math.PI/180;g.fillStyle=TH.wpt;g.beginPath();g.moveTo(cx+(R-34*k)*Math.cos(wa),cx+(R-34*k)*Math.sin(wa));
+  g.lineTo(cx+R*Math.cos(wa+.09),cx+R*Math.sin(wa+.09));g.lineTo(cx+R*Math.cos(wa-.09),cx+R*Math.sin(wa-.09));g.fill();
 }
 syncSliders();drawPreview();
 
