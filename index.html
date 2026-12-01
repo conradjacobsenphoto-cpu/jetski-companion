@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JetSki Speedo – Companion</title>
+<link rel="stylesheet" href="style.css"></head><body><main>
+<h1>🚤 JetSki Speedo – Phone link</h1>
+<div class="card">
+  <div class="row"><button class="p" id="bConn">Connect</button><button id="bDisc" disabled>Disconnect</button></div>
+  <p id="st" class="m">Not connected. First pair from the speedo's Wi-Fi page ("Pair phone"), then tap Connect and enter the 6-digit code shown on the screen.</p>
+  <div class="row m"><span>Speed: <b id="spd">-</b></span><span>Sats: <b id="sats">-</b></span><span>Pos: <b id="pos">-</b></span></div>
+</div>
+
+<h2>Map</h2>
+<div class="card">
+  <canvas id="prev" width="233" height="233"></canvas>
+  <div class="row">
+    <label class="m" style="flex:1">Zoom <select id="zoom"><option>12</option><option>13</option><option selected>14</option><option>15</option><option>16</option><option>17</option></select></label>
+    <label class="m" style="flex:1"><input type="checkbox" id="auto" checked style="width:auto"> Auto-update</label>
+  </div>
+  <input id="tiles" value="https://tile.openstreetmap.org/{z}/{x}/{y}.png" style="margin-top:8px">
+  <small>Tile source. OpenStreetMap tiles are fine for light personal use; heavy use should go to a provider you have a key for.</small>
+  <div class="row" style="margin-top:10px"><button id="bMap" disabled>Send map now</button><button id="bShow" disabled>Show map page</button></div>
+  <small id="mapst"></small>
+</div>
+
+<h2>Notification</h2>
+<div class="card">
+  <input id="nApp" placeholder="App (e.g. Messages)"><input id="nTitle" placeholder="Title" style="margin-top:6px">
+  <textarea id="nBody" rows="2" placeholder="Message" style="margin-top:6px"></textarea>
+  <div class="row" style="margin-top:8px"><button id="bNotif" disabled>Send to speedo</button></div>
+</div>
+
+<h2>Waypoint</h2>
+<div class="card">
+  <div class="row"><input id="wName" placeholder="Name" value="RAMP" style="flex:1"><input id="wLat" placeholder="Lat" style="flex:1"><input id="wLon" placeholder="Lon" style="flex:1"></div>
+  <div class="row" style="margin-top:8px"><button id="bHere" disabled>Use my phone's location</button><button id="bWpt" disabled>Send waypoint</button><button id="bWclr" disabled>Clear</button></div>
+</div>
+
+<h2>Quick controls</h2>
+<div class="card"><div class="row">
+  <button data-page="0" disabled>Speed</button><button data-page="1" disabled>Trip</button><button data-page="2" disabled>Compass</button><button data-page="3" disabled>Map</button>
+  <button id="bReset" disabled>Reset trip</button>
+</div></div>
+<div id="log"></div>
+</main>
+<script src="app.js"></script></body></html>
