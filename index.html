@@ -1,7 +1,9 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JetSki Speedo – Companion</title>
-<link rel="stylesheet" href="style.css"></head><body><main>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head><body><main>
 <h1>🚤 JetSki Speedo – Phone link</h1>
 <div class="card">
   <div class="row"><button class="p" id="bConn">Connect</button><button id="bDisc" disabled>Disconnect</button></div>
@@ -9,17 +11,61 @@
   <div class="row m"><span>Speed: <b id="spd">-</b></span><span>Sats: <b id="sats">-</b></span><span>Pos: <b id="pos">-</b></span></div>
 </div>
 
-<h2>Map</h2>
+<h2>Chart</h2>
+<div class="card">
+  <div class="row">
+    <label class="m" style="flex:2">Chart <select id="src">
+      <option value="noaa">NOAA nautical chart (US, depths)</option>
+      <option value="ocean">Esri Ocean (worldwide)</option>
+      <option value="osm">OpenStreetMap (roads)</option>
+    </select></label>
+    <label class="m" style="flex:1">Depths <select id="dunits"><option value="1">feet</option><option value="0">metres</option><option value="2">fathoms</option></select></label>
+  </div>
+  <div class="row m" style="margin-top:6px">
+    <label><input type="checkbox" id="seamarks" checked> Buoys &amp; marks</label>
+    <label><input type="checkbox" id="follow" checked> Follow speedo</label>
+  </div>
+  <div id="map"></div>
+  <small>Tap the map to drop a waypoint pin. Charted depths are at low water (MLLW): real depth is about <b>charted + tide</b>. Not for navigation.</small>
+  <div id="tide" class="tide m">Tide: waiting for a position…</div>
+</div>
+
+<h2>Waypoint</h2>
+<div class="card">
+  <div class="row"><input id="wName" placeholder="Name" value="RAMP" style="flex:1.2"><input id="wLat" placeholder="Lat" style="flex:1"><input id="wLon" placeholder="Lon" style="flex:1"></div>
+  <div class="row" style="margin-top:8px"><button class="p" id="bWpt" disabled>Send to speedo</button><button id="bSave">Save to list</button></div>
+  <div class="row" style="margin-top:8px"><button id="bHere">Use my phone's location</button><button id="bWclr" disabled>Clear on speedo</button></div>
+  <div id="wlist"></div>
+  <small>The speedo keeps the waypoint in flash, so it's still there after the ski is switched off.</small>
+</div>
+
+<h2>Map on the speedo</h2>
 <div class="card">
   <canvas id="prev" width="233" height="233"></canvas>
   <div class="row">
-    <label class="m" style="flex:1">Zoom <select id="zoom"><option>12</option><option>13</option><option selected>14</option><option>15</option><option>16</option><option>17</option></select></label>
-    <label class="m" style="flex:1"><input type="checkbox" id="auto" checked style="width:auto"> Auto-update</label>
+    <label class="m" style="flex:1">Zoom <select id="zoom"><option>12</option><option>13</option><option>14</option><option selected>15</option><option>16</option><option>17</option></select></label>
+    <label class="m" style="flex:1"><input type="checkbox" id="auto" checked> Auto-update</label>
   </div>
-  <input id="tiles" value="https://tile.openstreetmap.org/{z}/{x}/{y}.png" style="margin-top:8px">
-  <small>Tile source. OpenStreetMap tiles are fine for light personal use; heavy use should go to a provider you have a key for.</small>
-  <div class="row" style="margin-top:10px"><button id="bMap" disabled>Send map now</button><button id="bShow" disabled>Show map page</button></div>
-  <small id="mapst"></small>
+  <div class="row" style="margin-top:10px"><button id="bMap">Send map now</button><button id="bShow" disabled>Show map page</button></div>
+  <small id="mapst">Uses the speedo's GPS position; if it has no fix yet, your phone's location is used instead.</small>
+</div>
+
+<h2>Colours</h2>
+<div class="card">
+  <div class="themebox">
+    <canvas id="tprev" width="240" height="240"></canvas>
+    <div class="tctl">
+      <div class="chips">
+        <button data-t="logo" class="on">Logo</button><button data-t="bg">Background</button>
+        <button data-t="compass">Compass</button><button data-t="speed">Speed</button>
+      </div>
+      <label class="m">Hue <input type="range" id="tH" min="0" max="360"></label>
+      <label class="m">Saturation <input type="range" id="tS" min="0" max="100"></label>
+      <label class="m">Brightness <input type="range" id="tL" min="0" max="100"></label>
+      <div class="row"><input type="color" id="tHex" style="flex:0 0 52px;padding:2px;height:40px"><div class="sw" id="swatches"></div></div>
+    </div>
+  </div>
+  <small>Changes show on the speedo straight away and are saved there.</small>
 </div>
 
 <h2>Notification</h2>
@@ -29,17 +75,14 @@
   <div class="row" style="margin-top:8px"><button id="bNotif" disabled>Send to speedo</button></div>
 </div>
 
-<h2>Waypoint</h2>
-<div class="card">
-  <div class="row"><input id="wName" placeholder="Name" value="RAMP" style="flex:1"><input id="wLat" placeholder="Lat" style="flex:1"><input id="wLon" placeholder="Lon" style="flex:1"></div>
-  <div class="row" style="margin-top:8px"><button id="bHere" disabled>Use my phone's location</button><button id="bWpt" disabled>Send waypoint</button><button id="bWclr" disabled>Clear</button></div>
-</div>
-
 <h2>Quick controls</h2>
 <div class="card"><div class="row">
-  <button data-page="0" disabled>Speed</button><button data-page="1" disabled>Trip</button><button data-page="2" disabled>Compass</button><button data-page="3" disabled>Map</button>
+  <button data-page="0" disabled>Speed</button><button data-page="1" disabled>Trip</button><button data-page="2" disabled>Compass</button>
+  <button data-page="3" disabled>Map</button><button data-page="4" disabled>Nav</button>
   <button id="bReset" disabled>Reset trip</button>
 </div></div>
 <div id="log"></div>
 </main>
-<script src="app.js"></script></body></html>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body></html>

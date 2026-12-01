@@ -2,80 +2,268 @@ const SVC='8f1a0001-5c2e-4b7a-9d0e-3a6b7c8d9e10',CMD='8f1a0002-5c2e-4b7a-9d0e-3a
 const W=233,H=233;const $=id=>document.getElementById(id);const enc=new TextEncoder();
 let dev,cCmd,cMap,cStat,last=null,mapC=null,sending=false,chunk=500;
 const log=s=>{$('log').textContent=(new Date().toLocaleTimeString()+' '+s+'\n'+$('log').textContent).slice(0,3000)};
-function ui(on){document.querySelectorAll('button').forEach(b=>{if(b.id!=='bConn')b.disabled=!on});$('bConn').disabled=on}
-async function send(o){if(!cCmd)return;await cCmd.writeValueWithResponse(enc.encode(JSON.stringify(o)))}
+const store={get:(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+// ---- BLE ----------------------------------------------------------------------
+// Web Bluetooth allows one GATT operation at a time, so every write goes through this queue.
+let q=Promise.resolve();
+function gatt(fn){const p=q.then(()=>fn());q=p.catch(()=>{});return p}
+async function send(o){if(!cCmd)return;return gatt(()=>cCmd.writeValueWithResponse(enc.encode(JSON.stringify(o))))}
+const conn=()=>!!(cCmd&&dev&&dev.gatt.connected);
+function ui(on){document.querySelectorAll('button[disabled],button[data-page],#bDisc,#bWpt,#bWclr,#bShow,#bNotif,#bReset').forEach(b=>{if(b.id!=='bConn')b.disabled=!on});$('bConn').disabled=on}
 
 $('bConn').onclick=async()=>{
   if(!navigator.bluetooth){alert('This browser has no Web Bluetooth. Use Chrome on Android/desktop, or the Bluefy browser on iPhone.');return}
   try{
     dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
-    dev.addEventListener('gattserverdisconnected',()=>{$('st').textContent='Disconnected';ui(false)});
+    dev.addEventListener('gattserverdisconnected',()=>{$('st').textContent='Disconnected';cCmd=null;ui(false)});
     $('st').textContent='Connecting…';
     const s=await dev.gatt.connect();const svc=await s.getPrimaryService(SVC);
     cCmd=await svc.getCharacteristic(CMD);cMap=await svc.getCharacteristic(MAP);cStat=await svc.getCharacteristic(STAT);
     cStat.addEventListener('characteristicvaluechanged',e=>onStatus(new TextDecoder().decode(e.target.value)));
     await cStat.startNotifications();   // encrypted -> phone asks for the PIN on first pairing
     $('st').innerHTML='<span class=ok>Connected to '+dev.name+'</span>';ui(true);log('connected');
+    await send({t:'get'});              // speedo answers with its colours + saved waypoint
   }catch(e){$('st').textContent='Failed: '+e.message;log(e.message)}
 };
 $('bDisc').onclick=()=>dev&&dev.gatt.disconnect();
 
 function onStatus(txt){
-  try{last=JSON.parse(txt)}catch(e){return}
+  let j;try{j=JSON.parse(txt)}catch(e){return}
+  if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw)log('speedo firmware '+j.fw)}
+  if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);return}
+  last=j;
   $('spd').textContent=(last.kmh*0.621371).toFixed(1)+' mph';$('sats').textContent=last.sats;
   $('pos').textContent=last.fix?last.lat.toFixed(5)+', '+last.lon.toFixed(5):'no fix';
-  if($('auto').checked&&last.fix&&!sending&&needMap())sendMap().catch(e=>log('map: '+e.message));
+  if(last.fix){
+    const ll=[last.lat,last.lon];
+    if(!meMk)meMk=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1e78ff',fillOpacity:1}).addTo(map).bindTooltip('Speedo');
+    else meMk.setLatLng(ll);
+    if($('follow').checked)map.panTo(ll,{animate:false});
+    tideMaybe(last.lat,last.lon);
+  }
+  if($('auto').checked&&last.fix&&!sending&&needMap())sendMap().catch(e=>{log('map: '+e.message);$('mapst').textContent='Map failed: '+e.message});
 }
+
+// ---- Chart (Leaflet) -------------------------------------------------------------
+const NOAA='https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer';
+const NOAA_LAYERS='0,1,2,3,4,5,6,7,8,9,10,11,12';
+const TILES={ocean:{url:'https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}',max:16,attr:'Esri, GEBCO, NOAA'},
+             osm:{url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',max:19,attr:'© OpenStreetMap contributors'}};
+const SEAMARK='https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png';
+const noaaParams=()=>JSON.stringify({ECDISParameters:{version:'10.6',DynamicParameters:{Parameter:[{name:'DisplayDepthUnits',value:+$('dunits').value},{name:'DisplayCategory',value:'1,2,4'}]}}});
+
+const prefs=store.get('prefs',{});
+['src','dunits','zoom'].forEach(k=>{if(prefs[k])$(k).value=prefs[k]});
+['seamarks','follow','auto'].forEach(k=>{if(prefs[k]!==undefined)$(k).checked=prefs[k]});
+function savePrefs(){const p={};['src','dunits','zoom'].forEach(k=>p[k]=$(k).value);['seamarks','follow','auto'].forEach(k=>p[k]=$(k).checked);store.set('prefs',p)}
+
+const map=L.map('map').setView(store.get('view',[37.8,-122.4]),store.get('viewZ',13));
+map.on('moveend',()=>{const c=map.getCenter();store.set('view',[c.lat,c.lng]);store.set('viewZ',map.getZoom())});
+map.on('dragstart',()=>{if($('follow').checked){$('follow').checked=false;savePrefs()}});
+let base=null,marks=null,meMk=null,devWptMk=null,pinMk=null;
+function setBase(){
+  if(base)map.removeLayer(base);
+  const k=$('src').value;
+  base=k==='noaa'
+    ?L.tileLayer.wms(NOAA,{layers:NOAA_LAYERS,format:'image/png',transparent:false,version:'1.3.0',DisplayParams:noaaParams(),maxZoom:18,attribution:'NOAA ENC®'})
+    :L.tileLayer(TILES[k].url,{maxNativeZoom:TILES[k].max,maxZoom:18,attribution:TILES[k].attr});
+  base.addTo(map);base.bringToBack();
+}
+function setMarks(){
+  if(marks){map.removeLayer(marks);marks=null}
+  if($('seamarks').checked)marks=L.tileLayer(SEAMARK,{maxZoom:18,attribution:'OpenSeaMap'}).addTo(map);
+}
+setBase();setMarks();
+$('src').onchange=$('dunits').onchange=()=>{setBase();savePrefs();mapC=null};
+$('seamarks').onchange=()=>{setMarks();savePrefs();mapC=null};
+$('follow').onchange=$('auto').onchange=$('zoom').onchange=savePrefs;
+
+// ---- Waypoints -------------------------------------------------------------------
+const green=L.divIcon({className:'',html:'<div style="width:18px;height:18px;border-radius:50%;background:#28e65a;border:3px solid #fff;box-shadow:0 0 4px #000"></div>',iconSize:[18,18],iconAnchor:[9,9]});
+const orange=L.divIcon({className:'',html:'<div style="width:18px;height:18px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#ff9600;border:3px solid #fff;box-shadow:0 0 4px #000"></div>',iconSize:[18,18],iconAnchor:[9,18]});
+function setPin(lat,lon){
+  $('wLat').value=(+lat).toFixed(6);$('wLon').value=(+lon).toFixed(6);
+  if(!pinMk)pinMk=L.marker([lat,lon],{icon:orange,draggable:true}).addTo(map).on('dragend',e=>{const p=e.target.getLatLng();setPin(p.lat,p.lng)});
+  else pinMk.setLatLng([lat,lon]);
+}
+function setDeviceWpt(w){
+  if(devWptMk){map.removeLayer(devWptMk);devWptMk=null}
+  if(w)devWptMk=L.marker([+w.lat,+w.lon],{icon:green}).addTo(map).bindTooltip('On speedo: '+w.name,{permanent:true,direction:'top',offset:[0,-10]});
+}
+map.on('click',e=>setPin(e.latlng.lat,e.latlng.lng));
+$('wLat').onchange=$('wLon').onchange=()=>{const a=+$('wLat').value,b=+$('wLon').value;if(a&&b){setPin(a,b);map.panTo([a,b])}};
+const wptName=()=>($('wName').value||'WPT').slice(0,15).toUpperCase();
+$('bWpt').onclick=async()=>{
+  const lat=+$('wLat').value,lon=+$('wLon').value;
+  if(!lat||!lon){alert('Tap the map (or type a lat/lon) first');return}
+  const w={t:'wpt',name:wptName(),lat,lon};
+  await send(w);setDeviceWpt(w);log('waypoint '+w.name+' sent');
+};
+$('bWclr').onclick=async()=>{await send({t:'wpt_clear'});setDeviceWpt(null)};
+$('bHere').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{setPin(p.coords.latitude,p.coords.longitude);map.panTo([p.coords.latitude,p.coords.longitude])},e=>alert(e.message),{enableHighAccuracy:true});
+let wlist=store.get('wpts',[]);
+function drawList(){
+  $('wlist').innerHTML='';
+  wlist.forEach((w,i)=>{
+    const d=document.createElement('div');d.className='w';
+    d.innerHTML='<span><b></b> <small></small></span><button>Show</button><button>Send</button><button>✕</button>';
+    d.querySelector('b').textContent=w.name;d.querySelector('small').textContent=w.lat.toFixed(4)+', '+w.lon.toFixed(4);
+    const [bs,bg,bx]=d.querySelectorAll('button');
+    bs.onclick=()=>{$('wName').value=w.name;setPin(w.lat,w.lon);$('follow').checked=false;map.setView([w.lat,w.lon],Math.max(map.getZoom(),14))};
+    bg.onclick=async()=>{if(!conn()){alert('Connect to the speedo first');return}await send({t:'wpt',...w});setDeviceWpt(w);log('waypoint '+w.name+' sent')};
+    bx.onclick=()=>{wlist.splice(i,1);store.set('wpts',wlist);drawList()};
+    $('wlist').appendChild(d);
+  });
+}
+$('bSave').onclick=()=>{const lat=+$('wLat').value,lon=+$('wLon').value;if(!lat||!lon)return;wlist.push({name:wptName(),lat,lon});store.set('wpts',wlist);drawList()};
+drawList();
+
+// ---- Tide (NOAA CO-OPS) ----------------------------------------------------------
+// Chart soundings are referenced to MLLW; NOAA tide predictions use the same datum.
+let tideSt=null,tideHL=null,tideLast=0,tidePos=null;
+const ymd=d=>d.toISOString().slice(0,10).replace(/-/g,'');
+async function tideMaybe(lat,lon){
+  if(tidePos&&Date.now()-tideLast<60000)return;
+  const moved=!tidePos||Math.hypot(lat-tidePos[0],lon-tidePos[1])>0.15;
+  tidePos=[lat,lon];tideLast=Date.now();
+  try{
+    if(moved||!tideSt){
+      const r=await fetch(`https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/tidepredstations.json?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&radius=50`).then(r=>r.json());
+      tideSt=(r.stationList||[])[0]||null;tideHL=null;
+      if(!tideSt){$('tide').textContent='Tide: no NOAA station within 50 miles (US waters only).';return}
+    }
+    if(!tideHL||tideHL.until<Date.now()){
+      const b=new Date(Date.now()-86400000);
+      const u=`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${tideSt.stationId}&begin_date=${ymd(b)}&range=72&datum=MLLW&units=english&time_zone=gmt&interval=hilo&format=json&application=jetski_speedo`;
+      const p=(await fetch(u).then(r=>r.json())).predictions||[];
+      tideHL={pts:p.map(x=>({t:Date.parse(x.t.replace(' ','T')+'Z'),v:+x.v,k:x.type})),until:Date.now()+6*3600000};
+    }
+    showTide();
+  }catch(e){$('tide').textContent='Tide: '+e.message}
+}
+function tideNow(){
+  const p=tideHL&&tideHL.pts,n=Date.now();if(!p)return null;
+  for(let i=0;i<p.length-1;i++)if(p[i].t<=n&&n<p[i+1].t){
+    const f=(n-p[i].t)/(p[i+1].t-p[i].t);   // cosine between high and low water
+    return {v:p[i].v+(p[i+1].v-p[i].v)*(1-Math.cos(Math.PI*f))/2,next:p[i+1]};
+  }
+  return null;
+}
+function showTide(){
+  const t=tideNow();if(!t){$('tide').textContent='Tide: no prediction for now';return}
+  const m=+$('dunits').value,cv=m===0?0.3048:(m===2?1/6:1),un=m===0?'m':(m===2?'fm':'ft');
+  const nx=new Date(t.next.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  $('tide').innerHTML=`Tide now <b>${t.v>=0?'+':''}${(t.v*cv).toFixed(1)} ${un}</b> above chart depths · ${t.next.k==='H'?'high':'low'} ${(t.next.v*cv).toFixed(1)} ${un} at ${nx}<br><small></small>`;
+  $('tide').querySelector('small').textContent=tideSt.name+' ('+tideSt.distance.toFixed(1)+' mi away)';
+  if(conn())send({t:'tide',ft:+t.v.toFixed(2)}).catch(()=>{});
+}
+setInterval(()=>{if(tideHL)showTide()},5*60000);
+map.whenReady(()=>{const c=map.getCenter();tideMaybe(c.lat,c.lng)});
+
+// ---- Map image for the speedo -----------------------------------------------------
 function needMap(){if(!mapC||!last.map)return true;
   const dx=(last.lon-mapC.lon)*Math.cos(mapC.lat*Math.PI/180)*111320,dy=(last.lat-mapC.lat)*110540;
-  return Math.hypot(dx,dy)>mapC.mpp*W*0.25||mapC.z!=+$('zoom').value}
-
-// --- map rendering: OSM tiles -> 466 canvas -> 233 RGB565 ---------------------
-function lon2x(lon,z){return(lon+180)/360*256*2**z}
-function lat2y(lat,z){const r=lat*Math.PI/180;return(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*256*2**z}
-function loadImg(src){return new Promise((ok,no)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=()=>no(new Error('tile '+src));i.src=src})}
-async function renderMap(lat,lon,z){
-  const big=document.createElement('canvas');big.width=466;big.height=466;const g=big.getContext('2d');
-  const px=lon2x(lon,z)-233,py=lat2y(lat,z)-233,tpl=$('tiles').value;
-  const jobs=[];
-  for(let tx=Math.floor(px/256);tx<=Math.floor((px+466)/256);tx++)for(let ty=Math.floor(py/256);ty<=Math.floor((py+466)/256);ty++){
-    const url=tpl.replace('{z}',z).replace('{x}',((tx%2**z)+2**z)%2**z).replace('{y}',ty);
-    jobs.push(loadImg(url).then(im=>g.drawImage(im,tx*256-px,ty*256-py)).catch(e=>log(e.message)));
+  return Math.hypot(dx,dy)>mapC.mpp*W*0.25||mapC.z!=+$('zoom').value||mapC.src!=$('src').value}
+const lon2x=(lon,z)=>(lon+180)/360*256*2**z;
+const lat2y=(lat,z)=>{const r=lat*Math.PI/180;return(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*256*2**z};
+function loadImg(src){return new Promise((ok,no)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=()=>no(new Error('could not load '+src.split('?')[0]));i.src=src})}
+async function drawTiles(g,tpl,lat,lon,z,maxNative){
+  const zz=Math.min(z,maxNative||z),s=2**(z-zz);           // overzoom by scaling
+  const px=lon2x(lon,z)-W/2,py=lat2y(lat,z)-H/2,ts=256*s,jobs=[];
+  for(let tx=Math.floor(px/ts);tx<=Math.floor((px+W)/ts);tx++)for(let ty=Math.floor(py/ts);ty<=Math.floor((py+H)/ts);ty++){
+    const n=2**zz,url=tpl.replace('{z}',zz).replace('{x}',((tx%n)+n)%n).replace('{y}',ty);
+    jobs.push(loadImg(url).then(im=>g.drawImage(im,tx*ts-px,ty*ts-py,ts,ts)).catch(e=>log(e.message)));
   }
   await Promise.all(jobs);
-  const p=$('prev').getContext('2d');p.imageSmoothingQuality='high';p.drawImage(big,0,0,W,H);
-  return p.getImageData(0,0,W,H).data;
+}
+// 233 px on the speedo covers the same ground as 466 px of web-map zoom z, i.e. zoom z-1
+// at 1:1, so chart text stays crisp (the speedo shows it at 2x).
+async function renderForSpeedo(lat,lon,z){
+  const g=$('prev').getContext('2d'),zz=z-1,k=$('src').value;
+  g.fillStyle='#000';g.fillRect(0,0,W,H);
+  if(k==='noaa'){
+    const R=6378137,mx=lon*Math.PI/180*R,my=R*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
+    const h=W/2*(2*Math.PI*R/256/2**zz);
+    const u=NOAA+'?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS='+NOAA_LAYERS+'&STYLES=&CRS=EPSG:3857&BBOX='+[mx-h,my-h,mx+h,my+h].map(v=>v.toFixed(1)).join(',')+
+            '&WIDTH='+W+'&HEIGHT='+H+'&FORMAT=image/png&TRANSPARENT=FALSE&DisplayParams='+encodeURIComponent(noaaParams());
+    g.drawImage(await loadImg(u),0,0);
+  }else await drawTiles(g,TILES[k].url,lat,lon,zz,TILES[k].max);
+  if($('seamarks').checked)await drawTiles(g,SEAMARK,lat,lon,zz,18);
+  return g.getImageData(0,0,W,H).data;
 }
 function toRGB565(d){const out=new Uint8Array(W*H*2);for(let i=0,j=0;i<d.length;i+=4,j+=2){
   const v=((d[i]&0xF8)<<8)|((d[i+1]&0xFC)<<3)|(d[i+2]>>3);out[j]=v&255;out[j+1]=v>>8}return out}
+const phonePos=()=>new Promise(ok=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),()=>ok(null),{enableHighAccuracy:true,timeout:8000}):ok(null));
 
 async function sendMap(show){
-  if(!last||!last.fix){$('mapst').textContent='Need a GPS fix on the speedo first';return}
+  if(sending)return;
   sending=true;const t0=performance.now();
   try{
-    const z=+$('zoom').value,lat=last.lat,lon=last.lon;
-    const mpp466=156543.03392*Math.cos(lat*Math.PI/180)/2**z;
-    const px=toRGB565(await renderMap(lat,lon,z));
-    await send({t:'map',w:W,h:H,lat,lon,mpp:mpp466*2,len:px.length});
-    let off=0;
+    let lat,lon,from;
+    if(last&&last.fix){lat=last.lat;lon=last.lon;from='speedo GPS'}
+    else{
+      $('mapst').textContent='Speedo has no GPS fix, using your phone\'s location…';
+      const p=await phonePos();
+      if(p){[lat,lon]=p;from='phone location'}else{const c=map.getCenter();lat=c.lat;lon=c.lng;from='map centre'}
+    }
+    const z=+$('zoom').value,mpp=156543.03392*Math.cos(lat*Math.PI/180)/2**(z-1);
+    $('mapst').textContent='Drawing chart ('+from+')…';
+    const px=toRGB565(await renderForSpeedo(lat,lon,z));
+    if(!conn()){$('mapst').textContent='Preview only (centred on '+from+'). Connect to send it to the speedo.';return}
+    await send({t:'map',w:W,h:H,lat,lon,mpp,len:px.length});
+    let off=0,n0=0;
     while(off<px.length){
       const n=Math.min(chunk-4,px.length-off);const pkt=new Uint8Array(n+4);
       new DataView(pkt.buffer).setUint32(0,off,true);pkt.set(px.subarray(off,off+n),4);
-      try{await cMap.writeValueWithoutResponse(pkt);off+=n}
+      try{await gatt(()=>cMap.writeValueWithoutResponse(pkt));off+=n}
       catch(e){if(chunk>20){chunk=chunk>240?240:(chunk>180?180:20);log('chunk -> '+chunk)}else throw e}
-      if((off/(chunk-4)|0)%40==0)$('mapst').textContent='Sending '+Math.round(off*100/px.length)+'%';
+      if(++n0%20==0)$('mapst').textContent='Sending '+Math.round(off*100/px.length)+'%';
     }
     await send({t:'map_end',show:!!show});
-    mapC={lat,lon,mpp:mpp466*2,z};
-    $('mapst').textContent='Map sent in '+((performance.now()-t0)/1000).toFixed(1)+' s ('+chunk+' B packets)';
+    mapC={lat,lon,mpp,z,src:$('src').value};
+    $('mapst').textContent='Map sent in '+((performance.now()-t0)/1000).toFixed(1)+' s, centred on '+from+'.';
   }finally{sending=false}
 }
-$('bMap').onclick=()=>sendMap(true).catch(e=>log(e.message));
+$('bMap').onclick=()=>sendMap(true).catch(e=>{log(e.message);$('mapst').textContent='Map failed: '+e.message});
 $('bShow').onclick=()=>send({t:'page',n:3});
 
+// ---- Colours ---------------------------------------------------------------------
+const TH=Object.assign({bg:'#000000',logo:'#ffd200',compass:'#00d2ff',speed:'#ffffff'},store.get('theme',{}));
+let tsel='logo',tTimer=null;
+function hex2hsl(h){let r=parseInt(h.slice(1,3),16)/255,g=parseInt(h.slice(3,5),16)/255,b=parseInt(h.slice(5,7),16)/255;
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2;let hh=0,s=0;
+  if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);hh=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;hh*=60}
+  return [Math.round(hh),Math.round(s*100),Math.round(l*100)]}
+function hsl2hex(h,s,l){s/=100;l/=100;const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1));
+  return '#'+[f(0),f(8),f(4)].map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('')}
+function syncSliders(){const [h,s,l]=hex2hsl(TH[tsel]);$('tH').value=h;$('tS').value=s;$('tL').value=l;$('tHex').value=TH[tsel];
+  $('tH').style.background=`linear-gradient(90deg,${[0,60,120,180,240,300,360].map(x=>hsl2hex(x,100,50)).join(',')})`}
+function setColour(hex){TH[tsel]=hex.toLowerCase();$('tHex').value=TH[tsel];drawPreview();store.set('theme',TH);
+  clearTimeout(tTimer);tTimer=setTimeout(()=>{if(conn())send({t:'theme',...TH}).catch(e=>log(e.message))},120)}
+['tH','tS','tL'].forEach(id=>$(id).oninput=()=>setColour(hsl2hex(+$('tH').value,+$('tS').value,+$('tL').value)));
+$('tHex').oninput=()=>{setColour($('tHex').value);syncSliders()};
+document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.chips button').forEach(x=>x.classList.remove('on'));b.classList.add('on');tsel=b.dataset.t;syncSliders()});
+['#ffd200','#ffffff','#000000','#00d2ff','#ff3b3b','#28e65a','#ff7a00','#b44dff','#0a1a3a','#1b1b1b'].forEach(c=>{
+  const i=document.createElement('i');i.style.background=c;i.onclick=()=>{setColour(c);syncSliders()};$('swatches').appendChild(i)});
+function drawPreview(){
+  const c=$('tprev'),g=c.getContext('2d'),S=c.width,cx=S/2,R=S/2-2,k=S/466;
+  g.clearRect(0,0,S,S);g.fillStyle=TH.bg;g.beginPath();g.arc(cx,cx,R,0,7);g.fill();
+  const dim=TH.compass+'88';
+  for(let b=0;b<360;b+=10){const a=(b-20-90)*Math.PI/180,mj=b%30==0,r1=R-2*k,r2=R-(mj?20:11)*k;
+    g.strokeStyle=mj?TH.compass:dim;g.lineWidth=mj?2:1;g.beginPath();g.moveTo(cx+r1*Math.cos(a),cx+r1*Math.sin(a));g.lineTo(cx+r2*Math.cos(a),cx+r2*Math.sin(a));g.stroke();
+    if(b%90==0){const L='NESW'[b/90],rr=R-36*k;g.fillStyle=b?TH.compass:'#ff1e1e';g.font=`bold ${18*k*1.3}px system-ui`;g.textAlign='center';g.textBaseline='middle';g.fillText(L,cx+rr*Math.cos(a),cx+rr*Math.sin(a))}}
+  g.fillStyle='#ff9600';g.beginPath();g.moveTo(cx,24*k+2);g.lineTo(cx-10*k,3);g.lineTo(cx+10*k,3);g.fill();
+  g.textAlign='center';g.textBaseline='middle';
+  g.fillStyle=TH.compass;g.font=`bold ${18*k*1.3}px system-ui`;g.fillText('020 N',cx,cx-135*k);
+  g.fillStyle=TH.speed;g.font=`bold ${170*k}px system-ui`;g.fillText('42',cx,cx-12*k);
+  g.fillStyle=dim;g.font=`bold ${14*k*1.3}px system-ui`;g.fillText('MPH',cx,cx+92*k);
+  g.fillStyle='#28e65a';g.font=`bold ${18*k*1.3}px system-ui`;g.fillText('RAMP 1.24 mi',cx,cx+118*k);
+  g.fillStyle=TH.logo;g.font=`900 italic ${26*k*1.3}px system-ui`;g.fillText('SEA-DOO',cx,cx+150*k);
+}
+syncSliders();drawPreview();
+
+// ---- Notifications + quick controls -----------------------------------------------
 $('bNotif').onclick=()=>send({t:'notif',app:$('nApp').value,title:$('nTitle').value,body:$('nBody').value});
-$('bHere').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{$('wLat').value=p.coords.latitude.toFixed(6);$('wLon').value=p.coords.longitude.toFixed(6)},e=>alert(e.message),{enableHighAccuracy:true});
-$('bWpt').onclick=()=>send({t:'wpt',name:$('wName').value.slice(0,15).toUpperCase(),lat:+$('wLat').value,lon:+$('wLon').value});
-$('bWclr').onclick=()=>send({t:'wpt_clear'});
 $('bReset').onclick=()=>send({t:'trip_reset'});
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>send({t:'page',n:+b.dataset.page}));
