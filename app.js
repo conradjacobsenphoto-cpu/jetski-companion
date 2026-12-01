@@ -32,7 +32,7 @@ function onStatus(txt){
   let j;try{j=JSON.parse(txt)}catch(e){return}
   if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw)log('speedo firmware '+j.fw)}
   if(j.mapres){if(mapWait)mapWait(j.mapres);else log('speedo: '+j.mapres.msg);return}
-  if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);if(j.mapc)log('speedo has a '+j.mapc.w+' px map');return}
+  if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);if(j.mapc){log('speedo has a '+j.mapc.w+' px map');showDeviceMap(+j.mapc.lat,+j.mapc.lon,+j.mapc.mpp,+j.mapc.w)}return}
   last=j;
   $('spd').textContent=(last.kmh*0.621371).toFixed(1)+' mph';$('sats').textContent=last.sats;
   $('pos').textContent=last.fix?last.lat.toFixed(5)+', '+last.lon.toFixed(5):'no fix';
@@ -40,7 +40,8 @@ function onStatus(txt){
     const ll=[last.lat,last.lon];
     if(!meMk)meMk=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1e78ff',fillOpacity:1}).addTo(map).bindTooltip('Speedo');
     else meMk.setLatLng(ll);
-    if($('follow').checked)map.panTo(ll,{animate:false});
+    if($('follow').checked&&$('marea').value==='follow')map.panTo(ll,{animate:false});
+    if($('marea').value==='follow')drawArea();
     tideMaybe(last.lat,last.lon);
   }
   if($('auto').checked&&!sending&&needMap()&&Date.now()-lastAuto>120000){lastAuto=Date.now();sendMap(false).catch(e=>mapFail(e))}
@@ -55,12 +56,12 @@ const SEAMARK='https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png';
 const noaaParams=()=>JSON.stringify({ECDISParameters:{version:'10.6',DynamicParameters:{Parameter:[{name:'DisplayDepthUnits',value:+$('dunits').value},{name:'DisplayCategory',value:'1,2,4'}]}}});
 
 const prefs=store.get('prefs',{});
-['src','dunits','zoom','msize'].forEach(k=>{if(prefs[k])$(k).value=prefs[k]});
+['src','dunits','zoom','msize','marea'].forEach(k=>{if(prefs[k])$(k).value=prefs[k]});
 ['seamarks','follow','auto'].forEach(k=>{if(prefs[k]!==undefined)$(k).checked=prefs[k]});
-function savePrefs(){const p={};['src','dunits','zoom','msize'].forEach(k=>p[k]=$(k).value);['seamarks','follow','auto'].forEach(k=>p[k]=$(k).checked);store.set('prefs',p)}
+function savePrefs(){const p={};['src','dunits','zoom','msize','marea'].forEach(k=>p[k]=$(k).value);['seamarks','follow','auto'].forEach(k=>p[k]=$(k).checked);store.set('prefs',p)}
 
 const map=L.map('map').setView(store.get('view',[37.8,-122.4]),store.get('viewZ',13));
-map.on('moveend',()=>{const c=map.getCenter();store.set('view',[c.lat,c.lng]);store.set('viewZ',map.getZoom())});
+map.on('moveend',()=>{const c=map.getCenter();store.set('view',[c.lat,c.lng]);store.set('viewZ',map.getZoom());if(!(last&&last.fix))tideMaybe(c.lat,c.lng)});
 map.on('dragstart',()=>{if($('follow').checked){$('follow').checked=false;savePrefs()}});
 let base=null,marks=null,meMk=null,devWptMk=null,pinMk=null;
 function setBase(){
@@ -78,7 +79,7 @@ function setMarks(){
 setBase();setMarks();
 $('src').onchange=$('dunits').onchange=()=>{setBase();savePrefs()};
 $('seamarks').onchange=()=>{setMarks();savePrefs()};
-$('follow').onchange=$('auto').onchange=$('zoom').onchange=$('msize').onchange=savePrefs;
+$('follow').onchange=$('auto').onchange=savePrefs;
 
 // ---- Waypoints -------------------------------------------------------------------
 const green=L.divIcon({className:'',html:'<div style="width:18px;height:18px;border-radius:50%;background:#28e65a;border:3px solid #fff;box-shadow:0 0 4px #000"></div>',iconSize:[18,18],iconAnchor:[9,9]});
@@ -168,10 +169,47 @@ map.whenReady(()=>{const c=map.getCenter();tideMaybe(c.lat,c.lng)});
 // whether the whole file arrived and decoded.
 // Map pixel = web-map zoom (z-1) pixel; the speedo shows each map pixel as 2x2.
 function needMap(){
-  if(!last||!conn())return false;
+  if(!last||!conn()||$('marea').value!=='follow')return false;   // a picked area is never replaced automatically
   if(!last.map)return true;                              // speedo has no map at all
   return last.fix&&last.edge!==undefined&&(+last.edge<0||+last.edge<0.15);  // off the map / near the edge
 }
+// Outlines on the chart: what will be sent (dashed orange) and what the speedo has (green).
+let areaRect=null,devMapRect=null;
+function boundsFor(lat,lon,zz,N){
+  const p=map.project(L.latLng(lat,lon),zz);
+  return L.latLngBounds(map.unproject(p.subtract([N/2,N/2]),zz),map.unproject(p.add([N/2,N/2]),zz));
+}
+function areaCentre(){
+  if($('marea').value==='pick'){const c=map.getCenter();return {lat:c.lat,lon:c.lng,from:'the area you picked'}}
+  if(last&&last.fix)return {lat:last.lat,lon:last.lon,from:'speedo GPS'};
+  return null;
+}
+function drawArea(){
+  const c=areaCentre();
+  if(!c){if(areaRect){map.removeLayer(areaRect);areaRect=null}return}
+  const b=boundsFor(c.lat,c.lon,+$('zoom').value-1,+$('msize').value);
+  if(!areaRect)areaRect=L.rectangle(b,{color:'#ff9600',weight:2,fill:false,dashArray:'8 6',interactive:false}).addTo(map);
+  else areaRect.setBounds(b);
+}
+function showDeviceMap(lat,lon,mpp,N){
+  if(!(mpp>0))return;
+  const zz=Math.log2(156543.03392*Math.cos(lat*Math.PI/180)/mpp);
+  const b=boundsFor(lat,lon,zz,N);
+  if(!devMapRect)devMapRect=L.rectangle(b,{color:'#28e65a',weight:2,fillOpacity:.05,interactive:false}).addTo(map);
+  else devMapRect.setBounds(b);
+}
+function areaMode(){
+  const pick=$('marea').value==='pick';
+  $('autoRow').style.display=pick?'none':'';
+  if(pick&&$('follow').checked)$('follow').checked=false;
+  $('bMap').textContent=pick?'Send this area to speedo':'Send map to speedo';
+  drawArea();
+}
+map.on('move',()=>{if($('marea').value==='pick')drawArea()});
+$('marea').onchange=()=>{savePrefs();areaMode()};
+$('zoom').onchange=$('msize').onchange=()=>{savePrefs();drawArea()};
+setTimeout(areaMode,0);
+
 const lon2x=(lon,z)=>(lon+180)/360*256*2**z;
 const lat2y=(lat,z)=>{const r=lat*Math.PI/180;return(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*256*2**z};
 function loadImg(src){return new Promise((ok,no)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=()=>no(new Error('could not load '+src.split('?')[0]));i.src=src})}
@@ -209,7 +247,8 @@ async function sendMap(show){
   sending=true;const t0=performance.now();bar(0);
   try{
     let lat,lon,from;
-    if(last&&last.fix){lat=last.lat;lon=last.lon;from='speedo GPS'}
+    const ac=areaCentre();
+    if(ac){({lat,lon,from}=ac)}
     else{
       $('mapst').textContent='Speedo has no GPS fix, using your phone\'s location…';
       const p=await phonePos();
@@ -238,6 +277,7 @@ async function sendMap(show){
     if(!r.ok)throw new Error('speedo says: '+r.msg);
     $('mapst').textContent='✓ Speedo: '+r.msg+'. '+km+' km across, centred on '+from+', '+((performance.now()-t0)/1000).toFixed(0)+' s total.';
     log('map ok: '+r.msg);
+    showDeviceMap(lat,lon,mpp,N);
   }finally{sending=false;mapWait=null}
 }
 $('bMap').onclick=()=>sendMap(true).catch(e=>mapFail(e));

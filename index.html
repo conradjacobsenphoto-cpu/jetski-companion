@@ -46,10 +46,14 @@
     <label class="m" style="flex:1">Detail <select id="zoom"><option value="13">Low</option><option value="14">Medium</option><option value="15" selected>High (depths readable)</option><option value="16">Very high</option></select></label>
     <label class="m" style="flex:1">Size <select id="msize"><option value="1024">1024 px</option><option value="1536" selected>1536 px</option></select></label>
   </div>
-  <div class="row m" style="margin-top:6px"><label><input type="checkbox" id="auto" checked> Auto-send a new map when the speedo nears the edge</label></div>
+  <label class="m" style="display:block;margin-top:8px">Map area <select id="marea">
+    <option value="follow">Around the speedo (follows it)</option>
+    <option value="pick">Where I move the chart above</option>
+  </select></label>
+  <div class="row m" style="margin-top:6px" id="autoRow"><label><input type="checkbox" id="auto" checked> Auto-send a new map when the speedo nears the edge</label></div>
   <div class="row" style="margin-top:10px"><button class="p" id="bMap">Send map to speedo</button><button id="bShow" disabled>Show map page</button></div>
   <div class="bar"><i id="mapbar"></i></div>
-  <small id="mapst">One big chart is stored on the speedo (it survives power-off) and scrolls with the GPS. The circle shows how much fits on the screen at once.</small>
+  <small id="mapst">One big chart is stored on the speedo (it survives power-off) and scrolls with the GPS. On the chart above, the dashed orange box is what will be sent and the green box is what the speedo has now. The circle in the preview is one screenful.</small>
 </div>
 
 <h2>Colours</h2>
