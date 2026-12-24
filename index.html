@@ -3,7 +3,7 @@
 <meta name="color-scheme" content="light"><meta name="theme-color" content="#ffffff">
 <title>JetSki Speedo – Companion</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head><body data-link="off">
 <!-- Icons, used as <svg class="i"><use href="#i-..."/></svg> -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -31,6 +31,7 @@
 <symbol id="i-route" viewBox="0 0 24 24"><path d="M12 7v5l3.500 2M4 12a8 8 0 1 1 2.500 5.800M4 19v-4h4"/></symbol>
 <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
 <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6 13a8.500 8.500 0 0 1 12 0M9.500 16.500a4 4 0 0 1 5 0M12 20h.01"/></symbol>
+<symbol id="i-safe" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 5 3 8.500 7 10 4-1.500 7-5 7-10V6zM12 8v5M12 16h.01"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-11"/></symbol>
 <symbol id="i-link" viewBox="0 0 24 24"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></symbol>
 </defs></svg>
@@ -72,7 +73,7 @@
   <div id="mapbox">
     <div id="map"></div>
     <div class="float">
-      <button class="tide" id="bTide"><b id="tide1">Tide</b><span id="tide">Waiting for a position…</span></button>
+      <div class="info"><button class="tide" id="bTide"><b id="tide1">Tide</b><span id="tide">Waiting for a position…</span></button><span class="nonav">Not for navigation</span></div>
       <div class="fabs">
         <button class="fab" id="bLayers" aria-label="Chart settings"><svg class="i"><use href="#i-lay"/></svg></button>
         <button class="fab" id="bFollow" aria-label="Follow the speedo"><svg class="i"><use href="#i-loc"/></svg></button>
@@ -112,6 +113,7 @@
     <button data-open="p-fw"><svg class="i"><use href="#i-up"/></svg><span>Speedo update<small id="setFw">Not connected</small></span><b id="fwbadge" class="badge" style="display:none">New</b><svg class="i chev"><use href="#i-next"/></svg></button>
     <button data-open="p-wifi"><svg class="i"><use href="#i-wifi"/></svg><span>Wi-Fi password<small>Shows it on the speedo</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
     <button data-open="p-conn"><svg class="i"><use href="#i-link"/></svg><span>Connection<small>Disconnect, technical log</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+    <button data-open="p-safety"><svg class="i"><use href="#i-safe"/></svg><span>Safety &amp; disclaimer<small>What to know before you ride</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
   </div>
   <p class="mut" id="appver"></p>
 </div></main>
@@ -175,6 +177,20 @@
   <h2>Technical log</h2>
   <div id="log">Nothing yet.</div>
 </div></main>
+
+<!-- The same text is the first page people see (shell.js). Changed something important? Raise SAFETY there, and everyone is asked again. -->
+<main class="screen page" id="p-safety" data-title="Safety &amp; disclaimer"><div class="pad" id="safety">
+  <h2>Before you ride</h2>
+  <p class="lead">This is a homemade hobby project, not a certified marine instrument.</p>
+  <ul>
+    <li><b>Not for navigation.</b> Charts, depths, tides and directions can be wrong, out of date or missing. Always carry proper charts and watch the water.</li>
+    <li><b>Speed and times are estimates.</b> GPS can lag or drop out. Don't rely on it to obey speed limits.</li>
+    <li><b>Keep your eyes on the water.</b> Set things up before you ride, and look at results after you've slowed down.</li>
+    <li><b>Drag box:</b> only on clear, open water, away from people, boats and no-wake zones, and where it's legal.</li>
+    <li><b>It can fail.</b> Don't depend on it for safety. Wear your life jacket and carry another way to call for help.</li>
+  </ul>
+  <p>You use it at your own risk and are responsible for riding safely and following local laws.</p>
+</div></main>
 </div>
 
 <div id="toast" role="status"></div>
@@ -187,6 +203,9 @@
   <button data-tab="settings"><svg class="i"><use href="#i-set"/></svg>Settings<i id="setDot" hidden></i></button>
 </nav>
 </div>
+
+<!-- First opening: filled and shown by shell.js, over everything. The app starts and connects underneath. -->
+<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gateT" hidden></div>
 
 <!-- ============ Sheets that slide over a page ============ -->
 <div class="over" id="s-layers" hidden><div class="sheet" role="dialog" aria-label="Chart">
@@ -214,8 +233,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.js"></script>
-<script src="ble.js?v=6"></script>
-<script src="shell.js?v=6"></script>
-<script src="app.js?v=6"></script>
-<script src="update.js?v=6"></script>
+<script src="ble.js?v=7"></script>
+<script src="shell.js?v=7"></script>
+<script src="app.js?v=7"></script>
+<script src="update.js?v=7"></script>
 </body></html>

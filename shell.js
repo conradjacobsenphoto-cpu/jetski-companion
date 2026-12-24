@@ -28,6 +28,7 @@ window.shell=(()=>{
   function open(id){if(stack.includes(id))stack=stack.slice(0,stack.indexOf(id)+1);else{if(stack.length&&isSheet(stack[stack.length-1])&&id!=='s-ask')stack.pop();stack.push(id)}
     const e=$(id);e.scrollTop=0;draw()}
   function back(){                                                    // false = nothing left to go back to
+    if(!$('gate').hidden)return false;                                // Back never skips the safety page: Android leaves the app, and it is still there afterwards
     if(stack.length){if(stack.pop()==='s-ask')settle()}else if(tab!=='ride')tab='ride';else return false;
     draw();return true}
   function close(id){if(stack.includes(id)){stack=stack.slice(0,stack.indexOf(id));draw()}}
@@ -58,6 +59,17 @@ window.shell=(()=>{
   // A question with one big answer. Resolves true or false. Without yes: just a message.
   function ask(title,text,yes,danger){settle();return new Promise(ok=>{ans=ok;$('askT').textContent=title;$('askP').textContent=text||'';$('askY').textContent=yes||'OK';$('askY').className='btn'+(danger?' stop':'');$('askN').hidden=!yes;open('s-ask')})}
   $('askY').onclick=()=>{const a=ans;ans=null;close('s-ask');if(a)a(true)};$('askN').onclick=()=>back();
+
+  // ---- Safety page: once, at the first start (also after an update from a version without it) ----
+  // Only ever decided here, at the start, so it cannot come up during a ride. The app below already connects.
+  const SAFETY=1;                                                     // raise only when the wording changes in an important way: everyone is asked again
+  (()=>{let seen=0;try{seen=+localStorage.getItem('safety')||0}catch(e){}
+    if(seen>=SAFETY)return;
+    const g=$('gate'),d=document.createElement('div'),b=document.createElement('button');
+    d.innerHTML=$('safety').innerHTML;const t=d.querySelector('h2'),h=document.createElement('h1');h.id='gateT';h.tabIndex=-1;h.textContent=t.textContent;t.replaceWith(h);
+    b.className='btn';b.id='bSafe';b.textContent='I understand';
+    b.onclick=()=>{try{localStorage.setItem('safety',SAFETY)}catch(e){}g.hidden=true;$('app').inert=false;g.replaceChildren()};   // cannot save? then it asks again next time
+    g.append(d,b);$('app').inert=true;g.hidden=false;h.focus({preventScroll:true})})();
 
   document.querySelectorAll('.over').forEach(o=>o.onclick=e=>{if(e.target===o)back()});
   document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
