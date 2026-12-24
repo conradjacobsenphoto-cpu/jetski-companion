@@ -1,7 +1,7 @@
 {
-  "version": "0.5.0",
-  "file": "speedo-0.5.0.bin",
-  "size": 1561840,
-  "sha256": "b5a3dd38dfcd91b054469721941aa29466f3bed791fef3aa22d879e7e6bde85f",
-  "notes": "New Drag box: times 0-60, 1/4 and 1/2 mile, with a countdown (needs app 1.2). A stuck GPS now restarts by itself. You can wire your own button."
+  "version": "0.6.0",
+  "file": "speedo-0.6.0.bin",
+  "size": 1573680,
+  "sha256": "df3b84e72f2c9623df2dae7d0ed8846a58ada4b101f7b141afe82d8b5031f1aa",
+  "notes": "Records your last 5 rides for the new Rides tab, and shows your route (breadcrumbs) on the map: hold the button 2 seconds on the Map page. The Rides tab needs app 1.4."
 }
