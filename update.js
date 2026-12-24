@@ -26,22 +26,32 @@ function fwVersionOf(bytes){      // the firmware carries its own label
 }
 const vnum=v=>(v||'').split('.').reduce((a,x)=>a*1000+(parseInt(x)||0),0);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const FW_HINT=$('fwst').textContent;
-const fwSay=(t,f)=>{$('fwst').textContent=t;if(f!==undefined)$('fwbar').style.width=Math.round(f*100)+'%'};
+let fwMsg='',fwFrac=0;
+function fwSay(t,f){fwMsg=t;if(f!==undefined)fwFrac=f;fwDraw()}
+const fwOpen=()=>shell.open('p-fw');
+// On the strip above the tabs, so it stays in view on every page. kind: ok or err when it is over
+function fwJob(kind,text){if(globalThis.shell)shell.job('fw',{icon:'up',kind,act:'View',on:'p-fw',tap:fwOpen,text:text||(fwFrac>0&&fwFrac<1?'Updating speedo, '+Math.floor(fwFrac*100)+'%':fwFrac>=1?'Speedo is restarting…':'Preparing the update…'),p:kind?undefined:fwFrac})}
 
 function fwDraw(){
-  $('fwcur').textContent=fwDevice||'-';$('fwnew').textContent=fwLatest?fwLatest.version:'-';
+  $('fwcur').textContent=fwDevice||'–';$('fwnew').textContent=fwLatest?fwLatest.version:'–';
   const on=link.connected&&!fwBusy,able=vnum(fwDevice)>=vnum('0.4.0'),newer=!!(fwLatest&&fwDevice&&vnum(fwLatest.version)>vnum(fwDevice));
-  $('bFw').disabled=!(on&&able&&fwLatest);$('bFwFile').disabled=!(on&&able);
-  $('bFw').textContent=newer?'Update to '+fwLatest.version:'Reinstall latest';
-  $('bFw').classList.toggle('p',newer);$('fwbadge').style.display=newer&&!fwBusy?'':'none';
-  $('wifiRow').style.display=link.connected&&!fwBusy&&vnum(fwDevice)>=vnum('0.4.1')?'':'none';
+  const wifi=vnum(fwDevice)>=vnum('0.4.1');
+  $('bFwRe').disabled=!(on&&able&&fwLatest);$('bFwFile').disabled=!(on&&able);
+  $('bFw').disabled=!(on&&able&&newer);$('bFw').hidden=$('fwshore').hidden=!(newer&&able&&on);$('bFw').textContent=newer?'Update to '+fwLatest.version:'Update';
+  $('fwpct').hidden=$('fwprog').hidden=!fwBusy;$('fwvers').hidden=$('fwadv').hidden=fwBusy;
+  $('fwpct').textContent=Math.floor(fwFrac*100)+'%';$('fwbar').style.width=Math.round(fwFrac*100)+'%';
+  $('fwbadge').style.display=newer&&!fwBusy?'':'none';$('setDot').hidden=!(newer&&!fwBusy);
+  $('setFw').textContent=fwBusy?'Updating…':fwDevice?'Speedo has '+fwDevice+(newer?', '+fwLatest.version+' is ready':''):'Not connected';
+  $('bWifi').disabled=!(on&&wifi);
+  $('wifist').textContent=!link.connected?'Connect to the speedo first.':fwDevice&&!wifi?'This speedo has software '+fwDevice+'. It needs 0.4.1 or newer: look under Speedo update.':'It is not shown while you are riding.';
   $('bDragPage').style.display=vnum(fwDevice)>=vnum('0.5.0')?'':'none';   // older firmware has no page 5
-  $('fwnotes').textContent=fwBusy?'':!link.connected?'Connect to the speedo first.'
-    :!fwDevice?'Waiting for the speedo to say which firmware it has…'
-    :!fwLatest?'Could not look up the latest firmware. Check your internet connection and reload.'
-    :newer&&fwLatest.notes?fwLatest.notes:'';
-  if(!fwBusy&&fwDevice&&!able)fwSay('This speedo has firmware '+fwDevice+'. It needs 0.4.0 installed once over USB before it can update wirelessly.');
+  $('fwst').textContent=fwMsg||(!link.connected?'Connect to the speedo first.'
+    :!fwDevice?'Waiting for the speedo to say which version it has…'
+    :!able?'This speedo has version '+fwDevice+'. It needs 0.4.0 installed once over USB before it can update wirelessly.'
+    :!fwLatest?'Could not look up the latest version. Check your internet connection.'
+    :newer?'Version '+fwLatest.version+' is ready to install.':'Your speedo is up to date.');
+  $('fwnotes').textContent=on&&newer&&fwLatest.notes?fwLatest.notes:fwBusy?'You can look at other pages meanwhile. Keep the app open.':'';
+  if(fwBusy)fwJob();
 }
 async function fwCheck(){
   try{const r=await fetch(FW_BASE+'latest.json?'+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('no firmware published yet');fwLatest=await r.json()}
@@ -51,7 +61,7 @@ async function fwCheck(){
 async function fwAsk(){             // the first answer can get lost while the phone is still pairing
   for(let i=0;i<5&&link.connected&&!fwDevice&&!fwBusy;i++){await sleep(2000);if(!fwDevice&&!fwBusy)await send({t:'get'}).catch(()=>{})}
 }
-function fwOnDevice(ver){fwDevice=ver;if(isApp)link.note({fw:ver});fwDraw();if(globalThis.drag)globalThis.drag.connected()}
+function fwOnDevice(ver){fwDevice=ver;if(!fwBusy)fwMsg='';if(isApp)link.note({fw:ver});fwDraw();if(globalThis.drag)globalThis.drag.connected();if(globalThis.rides)globalThis.rides.connected()}
 
 // Resolves with the next matching message from the speedo; an "err" always rejects.
 function otaWait(states,ms){return new Promise((ok,no)=>{
@@ -96,8 +106,8 @@ async function fwReconnect(secs){
 }
 async function fwInstall(bytes,ver){
   if(fwBusy||sending||(globalThis.drag&&globalThis.drag.busy()))return;
-  const old=fwDevice,sha=sha256(bytes);
-  fwBusy=true;otaDone=false;fwDraw();if(isApp)link.keepAwake(true);
+  const old=fwDevice,sha=sha256(bytes);let end=['err','Speedo update failed'];
+  fwBusy=true;otaDone=false;fwFrac=0;fwDraw();if(isApp)link.keepAwake(true);
   try{
     fwSay('Preparing the speedo…',0);
     for(let tries=0,from=-1;;tries++){
@@ -113,31 +123,38 @@ async function fwInstall(bytes,ver){
     fwSay('Installed. The speedo is restarting…',1);
     for(let i=0;i<80&&link.connected;i++)await sleep(100);
     fwDevice=null;
-    if(!await fwReconnect(60)){fwSay('Installed. Tap Connect to check the new version.');return}
+    if(!await fwReconnect(60)){end=['ok','Installed. Reconnect to check it'];fwSay('Installed. Connect again to check the new version.');return}
     for(let i=0;i<50&&!fwDevice;i++)await sleep(100);
-    if(fwDevice===ver)fwSay('✓ Speedo is running '+ver+'. Leave it on for 30 seconds so it keeps this version.');
+    if(fwDevice===ver){end=['ok','Speedo is updated to '+ver];fwSay('✓ Speedo is running '+ver+'. Leave it on for 30 seconds so it keeps this version.')}
     else if(fwDevice)fwSay('The new version did not start properly, so the speedo went back to '+fwDevice+'.');
-    else{fwDevice=old;fwSay('Installed. Tap Connect to check the new version.')}
+    else{fwDevice=old;end=['ok','Installed. Reconnect to check it'];fwSay('Installed. Connect again to check the new version.')}
   }catch(e){
     if(link.connected&&!e.final)send({t:'ota_abort'}).catch(()=>{});
     fwSay('Update failed: '+e.message+'. The speedo still has its old firmware.',0);log('update: '+e.message);
-  }finally{fwBusy=false;if(isApp)link.keepAwake(false);fwDraw()}
+  }finally{fwBusy=false;if(isApp)link.keepAwake(false);fwJob(...end);fwDraw();if(!link.connected&&globalThis.shell)linkLost()}
 }
-$('bFw').onclick=async()=>{
-  if(!confirm('Install firmware '+fwLatest.version+' on the speedo? It takes a few minutes. Do this on shore, with the speedo powered.'))return;
+let fwLoading=false;
+async function fwGet(again){
+  if(fwBusy||fwLoading)return;
+  if(sending)return shell.toast('Wait until the map is on the speedo');
+  if(globalThis.drag&&globalThis.drag.busy())return shell.toast('Not during a drag run');
+  if(!await shell.ask((again?'Reinstall ':'Update to ')+fwLatest.version+'?','It takes a few minutes. Do this on shore, with the speedo powered.',again?'Reinstall':'Update'))return;
+  fwLoading=true;
   try{
     fwSay('Downloading…',0);
     const r=await fetch(FW_BASE+fwLatest.file,{cache:'no-store'});if(!r.ok)throw new Error('download failed ('+r.status+')');
     const b=new Uint8Array(await r.arrayBuffer());
     if(b.length!==fwLatest.size||sha256(b)!==fwLatest.sha256)throw new Error('the download is damaged, try again');
     await fwInstall(b,fwLatest.version);
-  }catch(e){fwSay('Update failed: '+e.message)}
-};
+  }catch(e){fwSay('Update failed: '+e.message)}finally{fwLoading=false}
+}
+$('bFw').onclick=()=>fwGet(false);$('bFwRe').onclick=()=>fwGet(true);
 $('bFwFile').onclick=()=>$('fwfile').click();
 $('fwfile').onchange=async()=>{
   const f=$('fwfile').files[0];$('fwfile').value='';if(!f)return;
   const b=new Uint8Array(await f.arrayBuffer()),v=fwVersionOf(b);
-  if(!v||b.length>0x640000){alert('That file is not speedo firmware.');return}
-  if(confirm('Install firmware '+v+' from '+f.name+'?'))await fwInstall(b,v);
+  if(!v||b.length>0x640000){shell.ask('Not a speedo file','That file is not software for the speedo.');return}
+  if(await shell.ask('Install '+v+'?','From the file '+f.name+'. Do this on shore, with the speedo powered.','Install'))await fwInstall(b,v);
 };
+if(globalThis.shell)shell.on('p-fw',{show(){if(!fwBusy){shell.job('fw',null);if(!fwLatest)fwCheck()}}});
 fwCheck();setInterval(()=>{if(!fwBusy)fwCheck()},3600000);

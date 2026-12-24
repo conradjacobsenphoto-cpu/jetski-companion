@@ -1,109 +1,221 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light"><meta name="theme-color" content="#ffffff">
 <title>JetSki Speedo – Companion</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css">
-</head><body><main>
-<h1 id="top">JetSki Speedo</h1>
-<div class="card">
-  <div class="row"><button class="p" id="bConn">Connect</button><button id="bDisc" disabled>Disconnect</button></div>
-  <p id="st" class="m">Not connected. New speedo? Join the Wi-Fi shown on its screen, open 192.168.4.1 and tap "Pair phone". Then tap Connect here and enter the 6-digit code from the speedo.</p>
-  <div class="row m"><span>Speed: <b id="spd">-</b></span><span>Sats: <b id="sats">-</b></span><span>Pos: <b id="pos">-</b></span></div>
-</div>
+<link rel="stylesheet" href="style.css?v=6">
+</head><body data-link="off">
+<!-- Icons, used as <svg class="i"><use href="#i-..."/></svg> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0M12 14l4-5M12 14h.01"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h13l-3 4.5 3 4.5H5"/></symbol>
+<symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+<symbol id="i-trip" viewBox="0 0 24 24"><path d="M6 19a2 2 0 1 0 0-.1M18 5a2 2 0 1 0 0 .1M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/></symbol>
+<symbol id="i-comp" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M15.5 8.500l-2 5-5 2 2-5z"/></symbol>
+<symbol id="i-nav" viewBox="0 0 24 24"><path d="m12 3 7 17-7-4-7 4z"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+<symbol id="i-lay" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+<symbol id="i-loc" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.500 7-12A7 7 0 0 0 5 9c0 5.500 7 12 7 12M12 11.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5"/></symbol>
+<symbol id="i-ski" viewBox="0 0 24 24"><path d="M2 16c3 3 14 3 20-1l-7-2-3-5H8M4 16l1-3h9"/></symbol>
+<symbol id="i-col" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-2 1-3s0-3 2-3h3c2 0 3-1 3-3 0-5-4-9-9-9M8 10h.01M12 7h.01M16 10h.01"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
+<symbol id="i-crumb" viewBox="0 0 24 24"><path d="M5 20h.01M7 15.500h.01M11.500 14h.01M15.500 12h.01M15 7.500h.01M19 4h.01" stroke-width="4.200"/></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><path d="M12 7v5l3.500 2M4 12a8 8 0 1 1 2.500 5.800M4 19v-4h4"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+<symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6 13a8.500 8.500 0 0 1 12 0M9.500 16.500a4 4 0 0 1 5 0M12 20h.01"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-11"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></symbol>
+</defs></svg>
 
-<h2>Chart</h2>
-<div class="card">
-  <div class="row">
-    <label class="m" style="flex:2">Chart <select id="src">
-      <option value="noaa">NOAA nautical chart (US, depths)</option>
-      <option value="ocean">Esri Ocean (worldwide)</option>
-      <option value="osm">OpenStreetMap (roads)</option>
-    </select></label>
-    <label class="m" style="flex:1">Depths <select id="dunits"><option value="1">feet</option><option value="0">metres</option><option value="2">fathoms</option></select></label>
-  </div>
-  <div class="row m" style="margin-top:6px">
-    <label><input type="checkbox" id="seamarks" checked> Buoys &amp; marks</label>
-    <label><input type="checkbox" id="follow" checked> Follow speedo</label>
-  </div>
-  <div id="map"></div>
-  <small>Tap the map to drop a waypoint pin. Charted depths are at low water (MLLW): real depth is about <b>charted + tide</b>. Not for navigation.</small>
-  <div id="tide" class="tide m">Tide: waiting for a position…</div>
-</div>
+<div id="app">
+<div id="screens">
 
-<h2>Waypoint</h2>
-<div class="card">
-  <div class="row"><input id="wName" placeholder="Name" value="RAMP" style="flex:1.2"><input id="wLat" placeholder="Lat" style="flex:1"><input id="wLon" placeholder="Lon" style="flex:1"></div>
-  <div class="row" style="margin-top:8px"><button class="p" id="bWpt" disabled>Send to speedo</button><button id="bSave">Save to list</button></div>
-  <div class="row" style="margin-top:8px"><button id="bHere">Use my phone's location</button><button id="bWclr" disabled>Clear on speedo</button></div>
-  <div id="wlist"></div>
-  <small>The speedo keeps the waypoint in flash, so it's still there after the ski is switched off.</small>
-</div>
-
-<h2>Map on the speedo</h2>
-<div class="card">
-  <canvas id="prev" width="300" height="300"></canvas>
-  <div class="row">
-    <label class="m" style="flex:1">Detail <select id="zoom"><option value="13">Low</option><option value="14">Medium</option><option value="15" selected>High (depths readable)</option><option value="16">Very high</option></select></label>
-    <label class="m" style="flex:1">Size <select id="msize"><option value="1024">1024 px</option><option value="1536" selected>1536 px</option></select></label>
-  </div>
-  <label class="m" style="display:block;margin-top:8px">Map area <select id="marea">
-    <option value="follow">Around the speedo (follows it)</option>
-    <option value="pick">Where I move the chart above</option>
-  </select></label>
-  <div class="row m" style="margin-top:6px" id="autoRow"><label><input type="checkbox" id="auto" checked> Auto-send a new map when the speedo nears the edge</label></div>
-  <div class="row" style="margin-top:10px"><button class="p" id="bMap">Send map to speedo</button><button id="bShow" disabled>Show map page</button></div>
-  <div class="bar"><i id="mapbar"></i></div>
-  <small id="mapst">One big chart is stored on the speedo (it survives power-off) and scrolls with the GPS. On the chart above, the dashed orange box is what will be sent and the green box is what the speedo has now. The circle in the preview is one screenful.</small>
-</div>
-
-<h2>Colours</h2>
-<div class="card">
-  <div class="themebox">
-    <canvas id="tprev" width="240" height="240"></canvas>
-    <div class="tctl">
-      <div class="chips">
-        <button data-t="logo" class="on">Logo</button><button data-t="bg">Background</button>
-        <button data-t="compass">Compass</button><button data-t="speed">Speed</button><button data-t="wpt">Waypoint</button>
-      </div>
-      <label class="m">Hue <input type="range" id="tH" min="0" max="360"></label>
-      <label class="m">Saturation <input type="range" id="tS" min="0" max="100"></label>
-      <label class="m">Brightness <input type="range" id="tL" min="0" max="100"></label>
-      <div class="row"><input type="color" id="tHex" style="flex:0 0 52px;padding:2px;height:40px"><div class="sw" id="swatches"></div></div>
+<!-- ============ Tabs ============ -->
+<main class="screen" id="ride">
+  <div class="flood">
+    <button class="head" id="bSkis"><span><strong id="skiName">JetSki Speedo</strong><span class="state"><i class="dot"></i><span id="st">Not connected</span></span></span><svg class="i appOnly"><use href="#i-down"/></svg></button>
+    <div id="live">
+      <div class="speed"><b id="spd">–</b><span>mph</span></div>
+      <div class="facts"><div><b id="sats">–</b><span>satellites</span></div><div><b id="rTide">–</b><span>tide now</span></div></div>
+      <div class="pos"><span>Position</span> <b id="pos">–</b></div>
     </div>
   </div>
-  <small>Changes show on the speedo straight away and are saved there. If the logo is black, the boot screen uses the background colour for it instead.</small>
-</div>
-
-<h2>Notification</h2>
-<div class="card">
-  <input id="nApp" placeholder="App (e.g. Messages)"><input id="nTitle" placeholder="Title" style="margin-top:6px">
-  <textarea id="nBody" rows="2" placeholder="Message" style="margin-top:6px"></textarea>
-  <div class="row" style="margin-top:8px"><button id="bNotif" disabled>Send to speedo</button></div>
-</div>
-
-<h2>Quick controls</h2>
-<div class="card"><div class="row">
-  <button data-page="0" disabled>Speed</button><button data-page="1" disabled>Trip</button><button data-page="2" disabled>Compass</button>
-  <button data-page="3" disabled>Map</button><button data-page="4" disabled>Nav</button><button data-page="5" id="bDragPage" style="display:none" disabled>Drag</button>
-  <button id="bReset" disabled>Reset trip</button>
-</div>
-<div class="row" id="wifiRow" style="margin-top:8px;display:none"><button id="bWifi">Show Wi-Fi password on speedo</button></div></div>
-<h2>Speedo firmware <span id="fwbadge" class="badge" style="display:none">update available</span></h2>
-<div class="card">
-  <div class="row m"><span>On speedo: <b id="fwcur">-</b></span><span>Latest: <b id="fwnew">-</b></span></div>
-  <p id="fwnotes" class="m" style="margin:8px 0 0"></p>
-  <div class="row" style="margin-top:8px"><button id="bFw" disabled>Reinstall latest</button><button id="bFwFile" disabled>Install from a file</button></div>
-  <input type="file" id="fwfile" accept=".bin,application/octet-stream" style="display:none">
-  <div class="bar"><i id="fwbar"></i></div>
-  <small id="fwst">Updates go over Bluetooth. The speedo checks the whole file before it switches, and goes back to the old version if the new one does not start.</small>
-</div>
-<div id="appExtra"></div>
-<div id="log"></div>
+  <div class="pad">
+    <div id="connBox">
+      <p id="intro">New speedo? Switch it on and join the Wi-Fi shown on its screen. Open 192.168.4.1 in your browser and tap "Pair phone". Then come back here. Your phone asks for the 6-digit code from the speedo.</p>
+      <button class="btn" id="bConn"><svg class="i"><use href="#i-link"/></svg><span id="connText">Connect</span></button>
+    </div>
+    <div id="controls">
+      <h2>Show on the speedo</h2>
+      <div class="pages">
+        <button data-page="0" data-link disabled><svg class="i"><use href="#i-gauge"/></svg>Speed</button>
+        <button data-page="1" data-link disabled><svg class="i"><use href="#i-trip"/></svg>Trip</button>
+        <button data-page="2" data-link disabled><svg class="i"><use href="#i-comp"/></svg>Compass</button>
+        <button data-page="3" data-link disabled><svg class="i"><use href="#i-map"/></svg>Map</button>
+        <button data-page="4" data-link disabled><svg class="i"><use href="#i-nav"/></svg>Nav</button>
+        <button data-page="5" data-link id="bDragPage" style="display:none" disabled><svg class="i"><use href="#i-flag"/></svg>Drag</button>
+      </div>
+      <button class="btn sec" id="bReset" data-link disabled>Reset trip</button>
+    </div>
+  </div>
 </main>
+
+<main class="screen" id="chart">
+  <div id="mapbox">
+    <div id="map"></div>
+    <div class="float">
+      <button class="tide" id="bTide"><b id="tide1">Tide</b><span id="tide">Waiting for a position…</span></button>
+      <div class="fabs">
+        <button class="fab" id="bLayers" aria-label="Chart settings"><svg class="i"><use href="#i-lay"/></svg></button>
+        <button class="fab" id="bFollow" aria-label="Follow the speedo"><svg class="i"><use href="#i-loc"/></svg></button>
+        <button class="fab" id="bCrumb" aria-label="Breadcrumbs: the route of this ride"><svg class="i"><use href="#i-crumb"/></svg></button>
+        <button class="fab" id="bIn" aria-label="Zoom in"><svg class="i"><use href="#i-plus"/></svg></button>
+        <button class="fab" id="bOut" aria-label="Zoom out"><svg class="i"><use href="#i-minus"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div class="dock">
+    <div class="two" id="mapbtns">
+      <button class="btn" id="bMap"><svg class="i"><use href="#i-send"/></svg><span id="bMapText">Send map</span></button>
+      <button class="btn sec" id="bWpts"><svg class="i"><use href="#i-pin"/></svg>Waypoints</button>
+    </div>
+    <div id="wform" hidden>
+      <div class="line"><input id="wName" aria-label="Waypoint name" placeholder="Name" value="RAMP" maxlength="15" autocomplete="off" autocapitalize="characters" enterkeyhint="done"><button class="fab flat" id="bUnpin" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="two coords"><label>Latitude<input id="wLat" inputmode="text" autocomplete="off"></label><label>Longitude<input id="wLon" inputmode="text" autocomplete="off"></label></div>
+      <div class="two"><button class="btn" id="bWpt" data-link disabled><svg class="i"><use href="#i-send"/></svg>Send</button><button class="btn sec" id="bSave">Save to list</button></div>
+    </div>
+  </div>
+</main>
+
+<!-- not id="drag": that would make window.drag exist on the web page, where app/drag.js is missing -->
+<main class="screen appOnly" id="dragbox"></main>
+<main class="screen appOnly" id="ridesbox"></main>
+
+<main class="screen" id="settings"><div class="pad top">
+  <h1>Settings</h1>
+  <div class="rows">
+    <button data-open="p-skis" class="appOnly"><svg class="i"><use href="#i-ski"/></svg><span>My jet skis<small id="setSkis">Switch, add, name, remove</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+    <button data-open="p-colours"><svg class="i"><use href="#i-col"/></svg><span>Speedo colours<small>Logo, background, speed, compass</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+    <button data-open="p-calls" class="appOnly"><svg class="i"><use href="#i-bell"/></svg><span>Calls and messages<small>Show them on the speedo</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+    <button data-open="p-map"><svg class="i"><use href="#i-map"/></svg><span>Map on the speedo<small>Area, detail, automatic sending</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+  </div>
+  <h2>Now and then</h2>
+  <div class="rows">
+    <button data-open="p-fw"><svg class="i"><use href="#i-up"/></svg><span>Speedo update<small id="setFw">Not connected</small></span><b id="fwbadge" class="badge" style="display:none">New</b><svg class="i chev"><use href="#i-next"/></svg></button>
+    <button data-open="p-wifi"><svg class="i"><use href="#i-wifi"/></svg><span>Wi-Fi password<small>Shows it on the speedo</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+    <button data-open="p-conn"><svg class="i"><use href="#i-link"/></svg><span>Connection<small>Disconnect, technical log</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+  </div>
+  <p class="mut" id="appver"></p>
+</div></main>
+
+<!-- ============ Pages opened from a tab ============ -->
+<main class="screen page" id="p-skis"></main>
+
+<main class="screen page appOnly" id="p-ride" data-title="Ride"><div id="rideMap"></div><div class="pad" id="rideBody"></div></main>
+
+<main class="screen page" id="p-colours" data-title="Speedo colours"><div class="pad">
+  <canvas id="tprev" width="440" height="440"></canvas>
+  <div class="chips"><button data-t="logo" class="on">Logo</button><button data-t="bg">Background</button><button data-t="compass">Compass</button><button data-t="speed">Speed</button><button data-t="wpt">Waypoint</button></div>
+  <div class="sw" id="swatches"></div>
+  <label class="slide">Hue<input type="range" id="tH" min="0" max="360"></label>
+  <label class="slide">Saturation<input type="range" id="tS" min="0" max="100"></label>
+  <label class="slide">Brightness<input type="range" id="tL" min="0" max="100"></label>
+  <label class="field">Any other colour<input type="color" id="tHex"></label>
+  <p class="mut">Changes show on the speedo straight away and are saved there. If the logo is black, the start-up screen uses the background colour for it instead.</p>
+</div></main>
+
+<main class="screen page" id="p-calls" data-title="Calls and messages"><div class="pad" id="appExtra"></div></main>
+
+<main class="screen page" id="p-map" data-title="Map on the speedo"><div class="pad">
+  <p class="mut">The speedo stores one big chart and moves it along with you. It stays there when the power is off.</p>
+  <label class="field">Area<select id="marea"><option value="follow">Around the speedo</option><option value="pick">Where I move the chart</option></select></label>
+  <label class="field">Detail<select id="zoom"><option value="13">Low</option><option value="14">Medium</option><option value="15" selected>High, depths readable</option><option value="16">Very high</option></select></label>
+  <label class="field">Size<select id="msize"><option value="1024">Small, faster to send</option><option value="1536" selected>Large</option></select></label>
+  <label class="switch" id="autoRow"><span>Send a new map by itself<small>When you get near the edge of the last one</small></span><input type="checkbox" id="auto" checked></label>
+  <button class="btn" id="bToChart" style="margin-top:18px">Open the chart</button>
+  <p class="mut">On the chart, the dashed orange box is what will be sent. The green box is what the speedo has now.</p>
+  <div id="prevBox" hidden><h2>Last map</h2><canvas id="prev" width="600" height="600"></canvas><p class="mut">The circle is one screenful on the speedo.</p></div>
+  <div class="prog"><i id="mapbar"></i></div>
+  <p id="mapst" class="mut">No map sent since the app was opened.</p>
+</div></main>
+
+<main class="screen page" id="p-fw" data-title="Speedo update"><div class="pad">
+  <div id="fwpct" class="huge" hidden></div>
+  <div class="prog" id="fwprog" hidden><i id="fwbar"></i></div>
+  <p id="fwst" class="lead"></p>
+  <p id="fwnotes" class="mut"></p>
+  <button class="btn" id="bFw" hidden disabled>Update</button>
+  <div class="note" id="fwshore" hidden>Do this on shore with the speedo powered. It takes a few minutes. The speedo checks the whole file first, and goes back to the old version if the new one does not start.</div>
+  <div class="facts" id="fwvers"><div><b id="fwcur">–</b><span>on the speedo</span></div><div><b id="fwnew">–</b><span>latest</span></div></div>
+  <details id="fwadv"><summary>Advanced</summary>
+    <p class="mut">Only needed when something is wrong with the speedo.</p>
+    <button class="btn sec" id="bFwRe" disabled>Reinstall latest</button>
+    <button class="btn sec" id="bFwFile" disabled>Install from a file</button>
+    <input type="file" id="fwfile" accept=".bin,application/octet-stream" hidden>
+  </details>
+</div></main>
+
+<main class="screen page" id="p-wifi" data-title="Wi-Fi password"><div class="pad">
+  <p class="lead">Each speedo has its own Wi-Fi password. It appears on the speedo's screen, not here.</p>
+  <button class="btn" id="bWifi" disabled>Show it on the speedo</button>
+  <p id="wifist" class="mut"></p>
+</div></main>
+
+<main class="screen page" id="p-conn" data-title="Connection"><div class="pad">
+  <p class="lead" id="connst">Not connected</p>
+  <button class="btn sec" id="bDisc" data-link disabled>Disconnect</button>
+  <h2>Technical log</h2>
+  <div id="log">Nothing yet.</div>
+</div></main>
+</div>
+
+<div id="toast" role="status"></div>
+<div id="job" hidden></div>
+<nav id="tabs">
+  <button data-tab="ride"><svg class="i"><use href="#i-gauge"/></svg>Live</button>
+  <button data-tab="chart"><svg class="i"><use href="#i-map"/></svg>Chart</button>
+  <button data-tab="ridesbox" class="appOnly"><svg class="i"><use href="#i-route"/></svg>Rides</button>
+  <button data-tab="dragbox" class="appOnly"><svg class="i"><use href="#i-flag"/></svg>Drag</button>
+  <button data-tab="settings"><svg class="i"><use href="#i-set"/></svg>Settings<i id="setDot" hidden></i></button>
+</nav>
+</div>
+
+<!-- ============ Sheets that slide over a page ============ -->
+<div class="over" id="s-layers" hidden><div class="sheet" role="dialog" aria-label="Chart">
+  <h2>Chart</h2>
+  <label class="field">Type<select id="src"><option value="noaa">Nautical, US only, with depths</option><option value="ocean">Ocean, worldwide</option><option value="osm">Roads</option></select></label>
+  <label class="field">Depths in<select id="dunits"><option value="1">feet</option><option value="0">metres</option><option value="2">fathoms</option></select></label>
+  <label class="switch"><span>Buoys and marks</span><input type="checkbox" id="seamarks" checked></label>
+  <label class="switch"><span>Keep the speedo in the middle</span><input type="checkbox" id="follow" checked></label>
+  <button class="btn sec" id="bMapSet">Map on the speedo</button>
+  <p class="mut">Not for navigation.</p>
+</div></div>
+<div class="over" id="s-tide" hidden><div class="sheet" role="dialog" aria-label="Tide">
+  <h2>Tide</h2><p class="lead" id="tideLong">Waiting for a position…</p>
+  <p class="mut">Depths on the chart are at low water (MLLW), so the real depth is about the charted depth plus the tide. Not for navigation.</p>
+</div></div>
+<div class="over" id="s-wpts" hidden><div class="sheet" role="dialog" aria-label="Waypoints">
+  <h2>Waypoints</h2>
+  <p id="wdev" class="line" hidden><span>On the speedo: <b id="wdevName"></b></span><button class="btn sec small" id="bWclr" data-link disabled>Clear</button></p>
+  <div id="wlist" class="rows"></div>
+  <p class="mut">Tap the chart to add one. The speedo remembers its waypoint when the power is off.</p>
+  <div class="two"><button class="btn sec" id="bHere">Where I am</button><button class="btn sec" id="bType">Type it in</button></div>
+</div></div>
+<div class="over" id="s-ask" hidden><div class="sheet" role="alertdialog" aria-labelledby="askT"><h2 id="askT"></h2><p id="askP"></p><button class="btn" id="askY"></button><button class="btn sec" id="askN">Cancel</button></div></div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.js"></script>
-<script src="ble.js?v=5"></script>
-<script src="app.js?v=5"></script>
-<script src="update.js?v=5"></script>
+<script src="ble.js?v=6"></script>
+<script src="shell.js?v=6"></script>
+<script src="app.js?v=6"></script>
+<script src="update.js?v=6"></script>
 </body></html>
