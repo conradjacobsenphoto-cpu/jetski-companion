@@ -34,6 +34,7 @@ function fwDraw(){
   $('bFw').disabled=!(on&&able&&fwLatest);$('bFwFile').disabled=!(on&&able);
   $('bFw').textContent=newer?'Update to '+fwLatest.version:'Reinstall latest';
   $('bFw').classList.toggle('p',newer);$('fwbadge').style.display=newer&&!fwBusy?'':'none';
+  $('wifiRow').style.display=link.connected&&!fwBusy&&vnum(fwDevice)>=vnum('0.4.1')?'':'none';
   $('fwnotes').textContent=fwBusy?'':!link.connected?'Connect to the speedo first.'
     :!fwDevice?'Waiting for the speedo to say which firmware it has…'
     :!fwLatest?'Could not look up the latest firmware. Check your internet connection and reload.'

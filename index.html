@@ -7,7 +7,7 @@
 <h1>JetSki Speedo</h1>
 <div class="card">
   <div class="row"><button class="p" id="bConn">Connect</button><button id="bDisc" disabled>Disconnect</button></div>
-  <p id="st" class="m">Not connected. First pair from the speedo's Wi-Fi page ("Pair phone"), then tap Connect and enter the 6-digit code shown on the screen.</p>
+  <p id="st" class="m">Not connected. New speedo? Join the Wi-Fi shown on its screen, open 192.168.4.1 and tap "Pair phone". Then tap Connect here and enter the 6-digit code from the speedo.</p>
   <div class="row m"><span>Speed: <b id="spd">-</b></span><span>Sats: <b id="sats">-</b></span><span>Pos: <b id="pos">-</b></span></div>
 </div>
 
@@ -86,7 +86,8 @@
   <button data-page="0" disabled>Speed</button><button data-page="1" disabled>Trip</button><button data-page="2" disabled>Compass</button>
   <button data-page="3" disabled>Map</button><button data-page="4" disabled>Nav</button>
   <button id="bReset" disabled>Reset trip</button>
-</div></div>
+</div>
+<div class="row" id="wifiRow" style="margin-top:8px;display:none"><button id="bWifi">Show Wi-Fi password on speedo</button></div></div>
 <h2>Speedo firmware <span id="fwbadge" class="badge" style="display:none">update available</span></h2>
 <div class="card">
   <div class="row m"><span>On speedo: <b id="fwcur">-</b></span><span>Latest: <b id="fwnew">-</b></span></div>
@@ -102,7 +103,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.js"></script>
-<script src="ble.js?v=2"></script>
-<script src="app.js?v=2"></script>
-<script src="update.js?v=2"></script>
+<script src="ble.js?v=3"></script>
+<script src="app.js?v=3"></script>
+<script src="update.js?v=3"></script>
 </body></html>

@@ -333,5 +333,6 @@ syncSliders();drawPreview();
 // ---- Notifications + quick controls -----------------------------------------------
 $('bNotif').onclick=()=>send({t:'notif',app:$('nApp').value,title:$('nTitle').value,body:$('nBody').value});
 $('bReset').onclick=()=>send({t:'trip_reset'});
+$('bWifi').onclick=()=>send({t:'wifi_show'});
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>send({t:'page',n:+b.dataset.page}));
 if(isApp&&link.known()){wantLink=true;$('st').textContent='Looking for your speedo…';setTimeout(relink,300)}
