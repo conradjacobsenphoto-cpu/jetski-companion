@@ -3,7 +3,8 @@
 const SVC='8f1a0001-5c2e-4b7a-9d0e-3a6b7c8d9e10',CMD='8f1a0002-5c2e-4b7a-9d0e-3a6b7c8d9e10',MAP='8f1a0003-5c2e-4b7a-9d0e-3a6b7c8d9e10',STAT='8f1a0004-5c2e-4b7a-9d0e-3a6b7c8d9e10';
 
 class WebLink{
-  constructor(){this.chars=null;this.dev=null;this.packet=500}
+  constructor(){this.chars=null;this.dev=null;this.packet=500;
+    this.onValue=e=>this.onText(new TextDecoder().decode(e.target.value))}   // one function, so reconnecting can't add it twice
   get connected(){return !!(this.chars&&this.dev&&this.dev.gatt.connected)}
   get name(){return this.dev?this.dev.name:''}
   async pick(){
@@ -14,7 +15,7 @@ class WebLink{
   async open(){
     const s=await this.dev.gatt.connect(),svc=await s.getPrimaryService(SVC);
     const cmd=await svc.getCharacteristic(CMD),map=await svc.getCharacteristic(MAP),st=await svc.getCharacteristic(STAT);
-    st.oncharacteristicvaluechanged=e=>this.onText(new TextDecoder().decode(e.target.value));
+    st.addEventListener('characteristicvaluechanged',this.onValue);   // not the on... property: Bluefy may ignore it
     await st.startNotifications();        // encrypted -> phone asks for the PIN on first pairing
     this.chars={cmd,map};
   }

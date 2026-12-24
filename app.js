@@ -18,6 +18,7 @@ async function openLink(ms){
   await link.open(ms);linkUp=true;wantLink=true;
   $('st').innerHTML='<span class=ok>Connected to <b></b></span>';$('st').querySelector('b').textContent=link.name;ui(true);fwDraw();log('connected');
   await send({t:'get'});              // speedo answers with its colours + saved waypoint
+  fwAsk();
 }
 let relinking=false;
 async function relink(){              // app only: keep trying while the speedo is off
@@ -37,7 +38,7 @@ $('bDisc').onclick=()=>{wantLink=false;link.close()};
 function onStatus(txt){
   let j;try{j=JSON.parse(txt)}catch(e){return}
   if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw){log('speedo firmware '+j.fw);fwOnDevice(j.fw)}}
-  if(j.ota){log('update: '+j.ota.st+(j.ota.msg?' '+j.ota.msg:''));if(otaEvent)otaEvent(j.ota);return}
+  if(j.ota){log('update: '+j.ota.st+(j.ota.msg?' '+j.ota.msg:''));otaMessage(j.ota);return}
   if(j.mapres){if(mapWait)mapWait(j.mapres);else log('speedo: '+j.mapres.msg);return}
   if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);if(j.mapc){log('speedo has a '+j.mapc.w+' px map');showDeviceMap(+j.mapc.lat,+j.mapc.lon,+j.mapc.mpp,+j.mapc.w)}return}
   last=j;

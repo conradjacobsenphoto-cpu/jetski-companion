@@ -34,13 +34,19 @@ function fwDraw(){
   $('bFw').disabled=!(on&&able&&fwLatest);$('bFwFile').disabled=!(on&&able);
   $('bFw').textContent=newer?'Update to '+fwLatest.version:'Reinstall latest';
   $('bFw').classList.toggle('p',newer);$('fwbadge').style.display=newer&&!fwBusy?'':'none';
-  $('fwnotes').textContent=newer&&fwLatest.notes?fwLatest.notes:'';
+  $('fwnotes').textContent=fwBusy?'':!link.connected?'Connect to the speedo first.'
+    :!fwDevice?'Waiting for the speedo to say which firmware it has…'
+    :!fwLatest?'Could not look up the latest firmware. Check your internet connection and reload.'
+    :newer&&fwLatest.notes?fwLatest.notes:'';
   if(!fwBusy&&fwDevice&&!able)fwSay('This speedo has firmware '+fwDevice+'. It needs 0.4.0 installed once over USB before it can update wirelessly.');
 }
 async function fwCheck(){
   try{const r=await fetch(FW_BASE+'latest.json?'+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('no firmware published yet');fwLatest=await r.json()}
   catch(e){fwLatest=null;log('update check: '+e.message)}
   fwDraw();
+}
+async function fwAsk(){             // the first answer can get lost while the phone is still pairing
+  for(let i=0;i<5&&link.connected&&!fwDevice&&!fwBusy;i++){await sleep(2000);if(!fwDevice&&!fwBusy)await send({t:'get'}).catch(()=>{})}
 }
 function fwOnDevice(ver){fwDevice=ver;fwDraw()}
 
@@ -49,16 +55,19 @@ function otaWait(states,ms){return new Promise((ok,no)=>{
   const t=setTimeout(()=>{otaEvent=null;no(new Error('no answer from the speedo'))},ms);
   otaEvent=m=>{if(m.st==='err'){clearTimeout(t);otaEvent=null;const e=new Error(m.msg);e.final=true;no(e)}else if(states.includes(m.st)){clearTimeout(t);otaEvent=null;ok(m)}}})}
 
+let otaDone=false;                // remembered even if it arrives between two attempts
+function otaMessage(m){if(m.st==='done')otaDone=true;if(otaEvent)otaEvent(m)}
 let fwOff=0;                      // where the last attempt started
 async function fwTransfer(bytes,ver,sha){
-  let off,seek=null,done=false,err=null;
-  const ready=otaWait(['ready'],30000);ready.catch(()=>{});
+  let off,seek=null,err=null;
+  const ready=otaWait(['ready','done'],30000);ready.catch(()=>{});
   await send({t:'ota',len:bytes.length,sha,ver});
-  off=fwOff=(await ready).n;
-  otaEvent=m=>{if(m.st==='seek')seek=m.n;else if(m.st==='done')done=true;else if(m.st==='err')err=m.msg};
+  const first=await ready;if(first.st==='done')return;
+  off=fwOff=first.n;
+  otaEvent=m=>{if(m.st==='seek')seek=m.n;else if(m.st==='err')err=m.msg};
   try{
     const t0=performance.now(),o0=off;let k=0,n=Math.min(500,link.packet)-4;
-    while(!done&&!err&&off<bytes.length){
+    while(!otaDone&&!err&&off<bytes.length){
       if(seek!==null){off=seek;seek=null}
       const len=Math.min(n,bytes.length-off),pkt=new Uint8Array(len+4);
       new DataView(pkt.buffer).setUint32(0,off,true);pkt.set(bytes.subarray(off,off+len),4);
@@ -68,12 +77,13 @@ async function fwTransfer(bytes,ver,sha){
       if(ack&&k%24===0){const s=(performance.now()-t0)/1000,rate=(off-o0)/s;
         fwSay('Sending '+Math.round(off/1024)+' of '+Math.round(bytes.length/1024)+' KB, about '+Math.max(1,Math.round((bytes.length-off)/rate))+' s left. Keep the phone close.',off/bytes.length)}
       if(off>=bytes.length){                       // all sent: wait for the check, or a request to go back
-        for(let i=0;i<200&&!done&&!err&&seek===null;i++){if(!link.connected)throw new Error('Bluetooth disconnected');await sleep(100)}
+        for(let i=0;i<200&&!otaDone&&!err&&seek===null;i++){if(!link.connected)throw new Error('Bluetooth disconnected');await sleep(100)}
         if(seek===null)break;
+        off=seek;seek=null;
       }
     }
     if(err){const e=new Error(err);e.final=true;throw e}
-    if(!done)throw new Error('no answer from the speedo');
+    if(!otaDone)throw new Error('no answer from the speedo');
   }finally{otaEvent=null}
 }
 async function fwReconnect(secs){
@@ -84,12 +94,13 @@ async function fwReconnect(secs){
 async function fwInstall(bytes,ver){
   if(fwBusy||sending)return;
   const old=fwDevice,sha=sha256(bytes);
-  fwBusy=true;fwDraw();if(isApp)link.keepAwake(true);
+  fwBusy=true;otaDone=false;fwDraw();if(isApp)link.keepAwake(true);
   try{
     fwSay('Preparing the speedo…',0);
     for(let tries=0,from=-1;;tries++){
       try{await fwTransfer(bytes,ver,sha);break}
       catch(e){
+        if(otaDone)break;
         if(fwOff>from){from=fwOff;tries=0}         // still getting further: keep going
         if(e.final||tries>=5)throw e;               // the speedo remembers how far it got
         log('update: '+e.message+', resuming');fwSay('Connection hiccup, resuming…');
