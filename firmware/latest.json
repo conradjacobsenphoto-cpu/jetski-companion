@@ -1,7 +1,7 @@
 {
-  "version": "0.4.1",
-  "file": "speedo-0.4.1.bin",
-  "size": 1527360,
-  "sha256": "4751bb3711d30e7b3ac25cefd3e13184a9bc697a4baae576c02926019defa6f8",
-  "notes": "Each speedo now has its own Wi-Fi password. Fixes a rare crash while starting up."
+  "version": "0.5.0",
+  "file": "speedo-0.5.0.bin",
+  "size": 1561840,
+  "sha256": "b5a3dd38dfcd91b054469721941aa29466f3bed791fef3aa22d879e7e6bde85f",
+  "notes": "New Drag box: times 0-60, 1/4 and 1/2 mile, with a countdown (needs app 1.2). A stuck GPS now restarts by itself. You can wire your own button."
 }
