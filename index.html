@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head><body><main>
-<h1>JetSki Speedo</h1>
+<h1 id="top">JetSki Speedo</h1>
 <div class="card">
   <div class="row"><button class="p" id="bConn">Connect</button><button id="bDisc" disabled>Disconnect</button></div>
   <p id="st" class="m">Not connected. New speedo? Join the Wi-Fi shown on its screen, open 192.168.4.1 and tap "Pair phone". Then tap Connect here and enter the 6-digit code from the speedo.</p>
@@ -84,7 +84,7 @@
 <h2>Quick controls</h2>
 <div class="card"><div class="row">
   <button data-page="0" disabled>Speed</button><button data-page="1" disabled>Trip</button><button data-page="2" disabled>Compass</button>
-  <button data-page="3" disabled>Map</button><button data-page="4" disabled>Nav</button>
+  <button data-page="3" disabled>Map</button><button data-page="4" disabled>Nav</button><button data-page="5" id="bDragPage" style="display:none" disabled>Drag</button>
   <button id="bReset" disabled>Reset trip</button>
 </div>
 <div class="row" id="wifiRow" style="margin-top:8px;display:none"><button id="bWifi">Show Wi-Fi password on speedo</button></div></div>
@@ -103,7 +103,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.js"></script>
-<script src="ble.js?v=3"></script>
-<script src="app.js?v=3"></script>
-<script src="update.js?v=3"></script>
+<script src="ble.js?v=5"></script>
+<script src="app.js?v=5"></script>
+<script src="update.js?v=5"></script>
 </body></html>

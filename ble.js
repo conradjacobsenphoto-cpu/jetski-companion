@@ -26,4 +26,3 @@ class WebLink{
 
 const link=window.NativeBle?new window.NativeBle({SVC,CMD,MAP,STAT}):new WebLink();
 const isApp=!!window.NativeBle;
-if(isApp)window.speedoForget=()=>link.forget();

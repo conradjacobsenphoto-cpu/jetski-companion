@@ -26,6 +26,7 @@ function fwVersionOf(bytes){      // the firmware carries its own label
 }
 const vnum=v=>(v||'').split('.').reduce((a,x)=>a*1000+(parseInt(x)||0),0);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const FW_HINT=$('fwst').textContent;
 const fwSay=(t,f)=>{$('fwst').textContent=t;if(f!==undefined)$('fwbar').style.width=Math.round(f*100)+'%'};
 
 function fwDraw(){
@@ -35,6 +36,7 @@ function fwDraw(){
   $('bFw').textContent=newer?'Update to '+fwLatest.version:'Reinstall latest';
   $('bFw').classList.toggle('p',newer);$('fwbadge').style.display=newer&&!fwBusy?'':'none';
   $('wifiRow').style.display=link.connected&&!fwBusy&&vnum(fwDevice)>=vnum('0.4.1')?'':'none';
+  $('bDragPage').style.display=vnum(fwDevice)>=vnum('0.5.0')?'':'none';   // older firmware has no page 5
   $('fwnotes').textContent=fwBusy?'':!link.connected?'Connect to the speedo first.'
     :!fwDevice?'Waiting for the speedo to say which firmware it has…'
     :!fwLatest?'Could not look up the latest firmware. Check your internet connection and reload.'
@@ -49,7 +51,7 @@ async function fwCheck(){
 async function fwAsk(){             // the first answer can get lost while the phone is still pairing
   for(let i=0;i<5&&link.connected&&!fwDevice&&!fwBusy;i++){await sleep(2000);if(!fwDevice&&!fwBusy)await send({t:'get'}).catch(()=>{})}
 }
-function fwOnDevice(ver){fwDevice=ver;fwDraw()}
+function fwOnDevice(ver){fwDevice=ver;if(isApp)link.note({fw:ver});fwDraw();if(globalThis.drag)globalThis.drag.connected()}
 
 // Resolves with the next matching message from the speedo; an "err" always rejects.
 function otaWait(states,ms){return new Promise((ok,no)=>{
@@ -93,7 +95,7 @@ async function fwReconnect(secs){
   return link.connected;
 }
 async function fwInstall(bytes,ver){
-  if(fwBusy||sending)return;
+  if(fwBusy||sending||(globalThis.drag&&globalThis.drag.busy()))return;
   const old=fwDevice,sha=sha256(bytes);
   fwBusy=true;otaDone=false;fwDraw();if(isApp)link.keepAwake(true);
   try{

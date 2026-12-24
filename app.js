@@ -13,31 +13,52 @@ function ui(on){document.querySelectorAll('button[disabled],button[data-page],#b
 
 let linkUp=false,wantLink=false;
 link.onText=t=>onStatus(t);
-link.onDown=()=>{linkUp=false;$('st').textContent=wantLink&&isApp?'Speedo out of range or off. Reconnecting when it is back…':'Disconnected';ui(false);fwDraw();if(wantLink&&isApp&&!fwBusy)relink()};
+link.onDown=()=>{linkUp=false;if(globalThis.drag)globalThis.drag.gone();$('st').textContent=wantLink&&isApp?link.name+' is off or out of range. Reconnecting when it is back…':'Disconnected';ui(false);fwDraw();if(wantLink&&isApp&&!fwBusy)relink()};
 async function openLink(ms){
   await link.open(ms);linkUp=true;wantLink=true;
   $('st').innerHTML='<span class=ok>Connected to <b></b></span>';$('st').querySelector('b').textContent=link.name;ui(true);fwDraw();log('connected');
   await send({t:'get'});              // speedo answers with its colours + saved waypoint
   fwAsk();
 }
-let relinking=false;
+let relinking=false,search=0;         // a newer search replaces the one before
 async function relink(){              // app only: keep trying while the speedo is off
-  if(relinking||!link.known())return;relinking=true;
-  try{while(wantLink&&!link.connected&&!fwBusy){try{await openLink(3600000)}catch(e){await sleep(3000)}}}finally{relinking=false}
+  if(!link.known())return;const me=++search;relinking=true;
+  try{while(me===search&&wantLink&&!link.connected&&!fwBusy){try{await openLink(3600000)}catch(e){if(me===search)await sleep(3000)}}}finally{if(me===search)relinking=false}
+}
+// App only: go over to another jet ski from the list (null = none left). Nothing of the old one may stay on screen.
+async function useSpeedo(d,first){    // first = just being added: try once, and report if it fails
+  if(fwBusy)throw new Error('Wait until the firmware update is finished.');
+  wantLink=false;search++;relinking=false;linkUp=false;
+  await link.use(d);
+  if(globalThis.drag)globalThis.drag.gone();
+  q=Promise.resolve();last=null;lastAuto=0;fwDevice=null;chunk=500;
+  if(mapWait)mapWait({ok:false,msg:'you switched to another jet ski'});
+  setDeviceWpt(null);
+  if(meMk){map.removeLayer(meMk);meMk=null}
+  if(devMapRect){map.removeLayer(devMapRect);devMapRect=null}
+  drawArea();['spd','sats','pos'].forEach(i=>$(i).textContent='-');
+  fwSay(FW_HINT,0);ui(false);fwDraw();
+  if(!d){$('st').textContent='No jet ski yet. Tap Connect to add one.';return}
+  if(first){$('st').textContent='Connecting to '+link.name+'…';return openLink(20000)}
+  wantLink=true;$('st').textContent='Looking for '+link.name+'…';relink();
 }
 $('bConn').onclick=async()=>{
-  if(relinking){$('st').textContent='Still looking for your speedo. Is it switched on and nearby?';return}
+  if(isApp&&!link.known()){skisPage(true);return}
+  if(relinking){$('st').textContent='Still looking for '+link.name+'. Is it switched on and nearby?';return}
+  let to;
   try{
     wantLink=false;
-    if(!link.known()||!isApp)await link.pick();
+    if(!isApp)await link.pick();
+    to=link.dev;
     $('st').textContent='Connecting…';await openLink();
-  }catch(e){$('st').textContent='Failed: '+e.message;log(e.message)}
+  }catch(e){if(to&&to!==link.dev)return;$('st').textContent='Failed: '+e.message;log(e.message)}
 };
 $('bDisc').onclick=()=>{wantLink=false;link.close()};
 
 function onStatus(txt){
   let j;try{j=JSON.parse(txt)}catch(e){return}
   if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw){log('speedo firmware '+j.fw);fwOnDevice(j.fw)}}
+  if(j.drag||j.dl||j.dg){if(globalThis.drag)globalThis.drag.message(j);return}   // app/drag.js
   if(j.ota){log('update: '+j.ota.st+(j.ota.msg?' '+j.ota.msg:''));otaMessage(j.ota);return}
   if(j.mapres){if(mapWait)mapWait(j.mapres);else log('speedo: '+j.mapres.msg);return}
   if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);if(j.mapc){log('speedo has a '+j.mapc.w+' px map');showDeviceMap(+j.mapc.lat,+j.mapc.lon,+j.mapc.mpp,+j.mapc.w)}return}
@@ -52,7 +73,7 @@ function onStatus(txt){
     if($('marea').value==='follow')drawArea();
     tideMaybe(last.lat,last.lon);
   }
-  if($('auto').checked&&!sending&&!fwBusy&&needMap()&&Date.now()-lastAuto>120000){lastAuto=Date.now();sendMap(false).catch(e=>mapFail(e))}
+  if($('auto').checked&&!sending&&!fwBusy&&!(globalThis.drag&&globalThis.drag.busy())&&needMap()&&Date.now()-lastAuto>120000){lastAuto=Date.now();sendMap(false).catch(e=>mapFail(e))}
 }
 
 // ---- Chart (Leaflet) -------------------------------------------------------------
@@ -253,7 +274,8 @@ function mapFail(e){log('map: '+e.message);$('mapst').textContent='Map failed: '
 async function sendMap(show){
   if(sending||fwBusy)return;
   chunk=Math.min(chunk,link.packet);
-  sending=true;const t0=performance.now();bar(0);
+  sending=true;const t0=performance.now(),to=link.dev;bar(0);
+  const same=()=>{if(link.dev!==to)throw new Error('you switched to another jet ski')};
   try{
     let lat,lon,from;
     const ac=areaCentre();
@@ -269,13 +291,15 @@ async function sendMap(show){
     const png=new Uint8Array(UPNG.encode([img.data.buffer],N,N,64));
     const km=(N*mpp/1000).toFixed(1);
     if(!conn()){$('mapst').textContent='Preview only: '+km+' km across, '+Math.round(png.length/1024)+' KB. Connect to send it.';return}
+    same();
     await send({t:'map',fmt:'png',len:png.length,lat,lon,mpp});
     let off=0,n0=0,tl=performance.now();
     while(off<png.length){
       const n=Math.min(chunk-4,png.length-off);const pkt=new Uint8Array(n+4);
       new DataView(pkt.buffer).setUint32(0,off,true);pkt.set(png.subarray(off,off+n),4);
+      same();
       try{await gatt(()=>link.write('map',pkt));off+=n}
-      catch(e){if(!conn())throw new Error('Bluetooth disconnected');if(chunk>100){chunk=chunk>240?240:(chunk>180?180:100);log('packet size -> '+chunk)}else throw e}
+      catch(e){same();if(!conn())throw new Error('Bluetooth disconnected');if(chunk>100){chunk=chunk>240?240:(chunk>180?180:100);log('packet size -> '+chunk)}else throw e}
       if(++n0%8==0||off>=png.length){bar(off/png.length);
         const kbs=off/1024/((performance.now()-tl)/1000);
         $('mapst').textContent='Sending '+Math.round(off/1024)+' of '+Math.round(png.length/1024)+' KB ('+kbs.toFixed(1)+' KB/s)…'}
@@ -335,4 +359,5 @@ $('bNotif').onclick=()=>send({t:'notif',app:$('nApp').value,title:$('nTitle').va
 $('bReset').onclick=()=>send({t:'trip_reset'});
 $('bWifi').onclick=()=>send({t:'wifi_show'});
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>send({t:'page',n:+b.dataset.page}));
-if(isApp&&link.known()){wantLink=true;$('st').textContent='Looking for your speedo…';setTimeout(relink,300)}
+if(isApp&&link.known()){wantLink=true;$('st').textContent='Looking for '+link.name+'…';setTimeout(relink,300)}
+else if(isApp)$('st').textContent='No jet ski yet. Tap Connect to add one.';
