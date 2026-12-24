@@ -1,10 +1,10 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>JetSki Speedo – Companion</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head><body><main>
-<h1>🚤 JetSki Speedo – Phone link</h1>
+<h1>JetSki Speedo</h1>
 <div class="card">
   <div class="row"><button class="p" id="bConn">Connect</button><button id="bDisc" disabled>Disconnect</button></div>
   <p id="st" class="m">Not connected. First pair from the speedo's Wi-Fi page ("Pair phone"), then tap Connect and enter the 6-digit code shown on the screen.</p>
@@ -87,10 +87,22 @@
   <button data-page="3" disabled>Map</button><button data-page="4" disabled>Nav</button>
   <button id="bReset" disabled>Reset trip</button>
 </div></div>
+<h2>Speedo firmware <span id="fwbadge" class="badge" style="display:none">update available</span></h2>
+<div class="card">
+  <div class="row m"><span>On speedo: <b id="fwcur">-</b></span><span>Latest: <b id="fwnew">-</b></span></div>
+  <p id="fwnotes" class="m" style="margin:8px 0 0"></p>
+  <div class="row" style="margin-top:8px"><button id="bFw" disabled>Reinstall latest</button><button id="bFwFile" disabled>Install from a file</button></div>
+  <input type="file" id="fwfile" accept=".bin,application/octet-stream" style="display:none">
+  <div class="bar"><i id="fwbar"></i></div>
+  <small id="fwst">Updates go over Bluetooth. The speedo checks the whole file before it switches, and goes back to the old version if the new one does not start.</small>
+</div>
+<div id="appExtra"></div>
 <div id="log"></div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.js"></script>
+<script src="ble.js"></script>
 <script src="app.js"></script>
+<script src="update.js"></script>
 </body></html>

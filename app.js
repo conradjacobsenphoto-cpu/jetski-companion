@@ -1,6 +1,5 @@
-const SVC='8f1a0001-5c2e-4b7a-9d0e-3a6b7c8d9e10',CMD='8f1a0002-5c2e-4b7a-9d0e-3a6b7c8d9e10',MAP='8f1a0003-5c2e-4b7a-9d0e-3a6b7c8d9e10',STAT='8f1a0004-5c2e-4b7a-9d0e-3a6b7c8d9e10';
 const W=233,H=233;const $=id=>document.getElementById(id);const enc=new TextEncoder();
-let dev,cCmd,cMap,cStat,last=null,sending=false,chunk=500,mapWait=null,lastAuto=0;
+let last=null,sending=false,chunk=500,mapWait=null,lastAuto=0;
 const log=s=>{$('log').textContent=(new Date().toLocaleTimeString()+' '+s+'\n'+$('log').textContent).slice(0,3000)};
 const store={get:(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
@@ -8,29 +7,37 @@ const store={get:(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse
 // Web Bluetooth allows one GATT operation at a time, so every write goes through this queue.
 let q=Promise.resolve();
 function gatt(fn){const p=q.then(()=>fn());q=p.catch(()=>{});return p}
-async function send(o){if(!cCmd)return;return gatt(()=>cCmd.writeValueWithResponse(enc.encode(JSON.stringify(o))))}
-const conn=()=>!!(cCmd&&dev&&dev.gatt.connected);
+async function send(o){if(!link.connected)return;return gatt(()=>link.write('cmd',enc.encode(JSON.stringify(o))))}
+const conn=()=>link.connected;
 function ui(on){document.querySelectorAll('button[disabled],button[data-page],#bDisc,#bWpt,#bWclr,#bShow,#bNotif,#bReset').forEach(b=>{if(b.id!=='bConn')b.disabled=!on});$('bConn').disabled=on}
 
+let linkUp=false,wantLink=false;
+link.onText=t=>onStatus(t);
+link.onDown=()=>{linkUp=false;$('st').textContent=wantLink&&isApp?'Speedo out of range or off. Reconnecting when it is back…':'Disconnected';ui(false);fwDraw();if(wantLink&&isApp&&!fwBusy)relink()};
+async function openLink(ms){
+  await link.open(ms);linkUp=true;wantLink=true;
+  $('st').innerHTML='<span class=ok>Connected to <b></b></span>';$('st').querySelector('b').textContent=link.name;ui(true);fwDraw();log('connected');
+  await send({t:'get'});              // speedo answers with its colours + saved waypoint
+}
+let relinking=false;
+async function relink(){              // app only: keep trying while the speedo is off
+  if(relinking||!link.known())return;relinking=true;
+  try{while(wantLink&&!link.connected&&!fwBusy){try{await openLink(3600000)}catch(e){await sleep(3000)}}}finally{relinking=false}
+}
 $('bConn').onclick=async()=>{
-  if(!navigator.bluetooth){alert('This browser has no Web Bluetooth. Use Chrome on Android/desktop, or the Bluefy browser on iPhone.');return}
+  if(relinking){$('st').textContent='Still looking for your speedo. Is it switched on and nearby?';return}
   try{
-    dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
-    dev.addEventListener('gattserverdisconnected',()=>{$('st').textContent='Disconnected';cCmd=null;ui(false)});
-    $('st').textContent='Connecting…';
-    const s=await dev.gatt.connect();const svc=await s.getPrimaryService(SVC);
-    cCmd=await svc.getCharacteristic(CMD);cMap=await svc.getCharacteristic(MAP);cStat=await svc.getCharacteristic(STAT);
-    cStat.addEventListener('characteristicvaluechanged',e=>onStatus(new TextDecoder().decode(e.target.value)));
-    await cStat.startNotifications();   // encrypted -> phone asks for the PIN on first pairing
-    $('st').innerHTML='<span class=ok>Connected to '+dev.name+'</span>';ui(true);log('connected');
-    await send({t:'get'});              // speedo answers with its colours + saved waypoint
+    wantLink=false;
+    if(!link.known()||!isApp)await link.pick();
+    $('st').textContent='Connecting…';await openLink();
   }catch(e){$('st').textContent='Failed: '+e.message;log(e.message)}
 };
-$('bDisc').onclick=()=>dev&&dev.gatt.disconnect();
+$('bDisc').onclick=()=>{wantLink=false;link.close()};
 
 function onStatus(txt){
   let j;try{j=JSON.parse(txt)}catch(e){return}
-  if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw)log('speedo firmware '+j.fw)}
+  if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw){log('speedo firmware '+j.fw);fwOnDevice(j.fw)}}
+  if(j.ota){log('update: '+j.ota.st+(j.ota.msg?' '+j.ota.msg:''));if(otaEvent)otaEvent(j.ota);return}
   if(j.mapres){if(mapWait)mapWait(j.mapres);else log('speedo: '+j.mapres.msg);return}
   if(j.theme||j.wpt!==undefined){setDeviceWpt(j.wpt||null);if(j.mapc){log('speedo has a '+j.mapc.w+' px map');showDeviceMap(+j.mapc.lat,+j.mapc.lon,+j.mapc.mpp,+j.mapc.w)}return}
   last=j;
@@ -44,7 +51,7 @@ function onStatus(txt){
     if($('marea').value==='follow')drawArea();
     tideMaybe(last.lat,last.lon);
   }
-  if($('auto').checked&&!sending&&needMap()&&Date.now()-lastAuto>120000){lastAuto=Date.now();sendMap(false).catch(e=>mapFail(e))}
+  if($('auto').checked&&!sending&&!fwBusy&&needMap()&&Date.now()-lastAuto>120000){lastAuto=Date.now();sendMap(false).catch(e=>mapFail(e))}
 }
 
 // ---- Chart (Leaflet) -------------------------------------------------------------
@@ -243,7 +250,8 @@ const bar=f=>$('mapbar').style.width=Math.round(f*100)+'%';
 function mapFail(e){log('map: '+e.message);$('mapst').textContent='Map failed: '+e.message;bar(0)}
 
 async function sendMap(show){
-  if(sending)return;
+  if(sending||fwBusy)return;
+  chunk=Math.min(chunk,link.packet);
   sending=true;const t0=performance.now();bar(0);
   try{
     let lat,lon,from;
@@ -265,7 +273,7 @@ async function sendMap(show){
     while(off<png.length){
       const n=Math.min(chunk-4,png.length-off);const pkt=new Uint8Array(n+4);
       new DataView(pkt.buffer).setUint32(0,off,true);pkt.set(png.subarray(off,off+n),4);
-      try{await gatt(()=>cMap.writeValueWithResponse(pkt));off+=n}
+      try{await gatt(()=>link.write('map',pkt));off+=n}
       catch(e){if(!conn())throw new Error('Bluetooth disconnected');if(chunk>100){chunk=chunk>240?240:(chunk>180?180:100);log('packet size -> '+chunk)}else throw e}
       if(++n0%8==0||off>=png.length){bar(off/png.length);
         const kbs=off/1024/((performance.now()-tl)/1000);
@@ -325,3 +333,4 @@ syncSliders();drawPreview();
 $('bNotif').onclick=()=>send({t:'notif',app:$('nApp').value,title:$('nTitle').value,body:$('nBody').value});
 $('bReset').onclick=()=>send({t:'trip_reset'});
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>send({t:'page',n:+b.dataset.page}));
+if(isApp&&link.known()){wantLink=true;$('st').textContent='Looking for your speedo…';setTimeout(relink,300)}
