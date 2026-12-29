@@ -1,7 +1,7 @@
 {
-  "version": "0.7.5",
-  "file": "speedo-0.7.5.bin",
-  "size": 1988512,
-  "sha256": "11c2056bc7c5c00584d22e2b9c87a5fb17b242227468648931f8e3a65a825460",
-  "notes": "New look with a bell for unread messages, and a second theme, Neon '89 (choosing it needs app 1.6). Steadier compass in curves, no GPS gap at the drag box, one pop-up per call, and the picture no longer jumps."
+  "version": "0.7.8",
+  "file": "speedo-0.7.8.bin",
+  "size": 2011264,
+  "sha256": "5891f55429b5811e2520c04322a2da93c426fd01c519d784b7a943c84e188c58",
+  "notes": "New speed page for the Calm theme: a white dial with a needle, like a 1996 ski's. Choose it under Settings, Speedo theme (needs app 1.7). The needle stops just past 60 mph."
 }
