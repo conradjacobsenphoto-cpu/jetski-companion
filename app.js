@@ -9,10 +9,12 @@ let q=Promise.resolve();
 function gatt(fn){const p=q.then(()=>fn());q=p.catch(()=>{});return p}
 async function send(o){if(!link.connected)return;return gatt(()=>link.write('cmd',enc.encode(JSON.stringify(o))))}
 const conn=()=>link.connected;
+let dial=null,dialName='';               // the calm theme's speed page: 0 the bar, 1 the 1996 dial; null = not known, or software older than 0.7.6
+let look=null;                        // the theme the speedo has now (0 Calm, 1 Neon '89); null = not known, or its software is older than 0.7.0
 function ui(on){document.querySelectorAll('button[data-link]').forEach(b=>b.disabled=!on)}   // everything that needs the speedo
 // What the top of the Ride page says. ok | wait (looking, connecting) | off | err | none (app: no jet ski yet)
 function setSt(kind,text){
-  document.body.dataset.link=kind;$('st').textContent=text;$('connst').textContent=(kind==='ok'?'Connected to '+(link.name||'the speedo'):text)+(/[.…]$/.test(text)&&kind!=='ok'?'':'.');
+  document.body.dataset.link=kind;lookDraw();$('st').textContent=text;$('connst').textContent=(kind==='ok'?'Connected to '+(link.name||'the speedo'):text)+(/[.…]$/.test(text)&&kind!=='ok'?'':'.');
   $('skiName').textContent=link.known()?link.name:isApp?'No jet ski yet':'JetSki Speedo';
   $('connText').textContent=isApp&&!link.known()?'Add a jet ski':kind==='err'?'Try again':'Connect';
   $('intro').hidden=!(kind==='none'||!isApp&&!link.known()||!isApp&&kind==='err');
@@ -46,7 +48,7 @@ async function useSpeedo(d,first){    // first = just being added: try once, and
   if(globalThis.drag)globalThis.drag.gone();
   if(globalThis.rides)globalThis.rides.gone();
   trailClear();
-  q=Promise.resolve();last=null;lastAuto=0;fwDevice=null;chunk=500;
+  q=Promise.resolve();last=null;lastAuto=0;fwDevice=null;chunk=500;look=dial=null;
   if(mapWait)mapWait({ok:false,msg:'you switched to another jet ski'});
   setDeviceWpt(null);
   if(meMk){map.removeLayer(meMk);meMk=null}
@@ -72,7 +74,8 @@ $('bDisc').onclick=()=>{if(fwBusy)return shell.ask('One moment','Wait until the 
 
 function onStatus(txt){
   let j;try{j=JSON.parse(txt)}catch(e){return}
-  if(j.theme){Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw){log('speedo firmware '+j.fw);fwOnDevice(j.fw)}}
+  if(j.dial!==undefined){dial=+j.dial;dialName=j.name||'';if(document.activeElement!==$('dialName'))$('dialName').value=dialName;lookDraw();return}
+  if(j.theme){look=j.look===undefined?null:+j.look;Object.assign(TH,j.theme);store.set('theme',TH);syncSliders();drawPreview();if(j.fw){log('speedo firmware '+j.fw);fwOnDevice(j.fw)}lookDraw()}
   if(j.drag||j.dl||j.dg){if(globalThis.drag)globalThis.drag.message(j);return}   // app/drag.js
   if(j.rl||j.rg){if(globalThis.rides)globalThis.rides.message(j);return}                // app/rides.js
   if(j.ota){log('update: '+j.ota.st+(j.ota.msg?' '+j.ota.msg:''));otaMessage(j.ota);return}
@@ -412,25 +415,52 @@ $('tHex').oninput=()=>{setColour($('tHex').value);syncSliders()};
 document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.chips button').forEach(x=>x.classList.remove('on'));b.classList.add('on');tsel=b.dataset.t;syncSliders()});
 ['#ffd200','#ffffff','#000000','#28e65a','#00d2ff','#ff3b3b','#ff7a00','#b44dff','#0a1a3a','#1b1b1b'].forEach(c=>{
   const i=document.createElement('button');i.style.background=c;i.setAttribute('aria-label','Colour '+c);i.onclick=()=>{setColour(c);syncSliders()};$('swatches').appendChild(i)});
-function drawPreview(){
-  const c=$('tprev'),g=c.getContext('2d'),S=c.width,cx=S/2,R=S/2-2,k=S/466;
-  g.clearRect(0,0,S,S);g.fillStyle=TH.bg;g.beginPath();g.arc(cx,cx,R,0,7);g.fill();
-  const dim=TH.compass+'88';
-  for(let b=0;b<360;b+=10){const a=(b-20-90)*Math.PI/180,mj=b%30==0,r1=R-2*k,r2=R-(mj?20:11)*k;
-    g.strokeStyle=mj?TH.compass:dim;g.lineWidth=mj?2:1;g.beginPath();g.moveTo(cx+r1*Math.cos(a),cx+r1*Math.sin(a));g.lineTo(cx+r2*Math.cos(a),cx+r2*Math.sin(a));g.stroke();
-    if(b%90==0){const L='NESW'[b/90],rr=R-36*k;g.fillStyle=b?TH.compass:'#ff1e1e';g.font=`bold ${18*k*1.3}px system-ui`;g.textAlign='center';g.textBaseline='middle';g.fillText(L,cx+rr*Math.cos(a),cx+rr*Math.sin(a))}}
-  g.fillStyle='#ff9600';g.beginPath();g.moveTo(cx,24*k+2);g.lineTo(cx-10*k,3);g.lineTo(cx+10*k,3);g.fill();
-  g.textAlign='center';g.textBaseline='middle';
-  g.fillStyle=TH.compass;g.font=`bold ${18*k*1.3}px system-ui`;g.fillText('020 N',cx,cx-135*k);
-  g.fillStyle=TH.speed;g.font=`bold ${170*k}px system-ui`;g.fillText('42',cx,cx-12*k);
-  g.fillStyle=dim;g.font=`bold ${14*k*1.3}px system-ui`;g.fillText('MPH',cx,cx+98*k);
-  g.fillStyle=TH.wpt;g.font=`bold ${18*k*1.3}px system-ui`;g.fillText('RAMP 1.24 mi',cx,cx+124*k);
-  g.fillStyle=TH.logo;g.font=`900 italic ${26*k*1.3}px system-ui`;g.fillText('SEA-DOO',cx,cx+150*k);
-  // the waypoint marker on the ring
-  const wa=(55-20-90)*Math.PI/180;g.fillStyle=TH.wpt;g.beginPath();g.moveTo(cx+(R-34*k)*Math.cos(wa),cx+(R-34*k)*Math.sin(wa));
-  g.lineTo(cx+R*Math.cos(wa+.09),cx+R*Math.sin(wa+.09));g.lineTo(cx+R*Math.cos(wa-.09),cx+R*Math.sin(wa-.09));g.fill();
+// The two themes, drawn in the user's own colours. Neon's figures are lines, like on the speedo itself.
+const NEON42=new Path2D('M27 2L4 58H54M39 34V88M78 21C82-4 122-4 122 24C122 44 90 58 78 86H124');
+const lum=h=>(parseInt(h.slice(1,3),16)*3+parseInt(h.slice(3,5),16)*6+parseInt(h.slice(5,7),16))/10;
+function drawPreview(){document.querySelectorAll('.looks canvas').forEach(c=>{
+  const neon=c.parentNode.dataset.look==='1';
+  const g=c.getContext('2d'),k=c.width/466,ink=lum(TH.bg)>120?'#000':'#fff',on=h=>Math.abs(lum(h)-lum(TH.bg))<25?ink:h,acc=on(TH.logo),num=on(TH.speed);   // never the same as the background
+  const text=(t,x,y,px,col,al='center')=>{g.fillStyle=col;g.textAlign=al;g.textBaseline='middle';g.font=`italic 900 ${px}px system-ui`;g.fillText(t,x,y)};
+  g.setTransform(k,0,0,k,0,0);g.globalAlpha=1;g.fillStyle=TH.bg;g.fillRect(0,0,466,466);g.lineCap=g.lineJoin='round';
+  if(neon){
+    const arc=(a,b,w,col,al=1)=>{g.globalAlpha=al;g.strokeStyle=col;g.lineWidth=w;g.lineCap='butt';g.beginPath();g.arc(233,233,214,a*Math.PI/180,b*Math.PI/180);g.stroke();g.globalAlpha=1};
+    arc(140,402,24,ink,.18);arc(140,258,24,'#ff2fa0');arc(258,300,24,'#ff7a1a');
+    const n=(d,w,col)=>{g.save();g.translate(112+d,112+d);g.rotate(-.087);g.scale(1.85,1.85);g.lineCap='round';g.lineWidth=w;g.strokeStyle=col;g.stroke(NEON42);g.restore()};
+    n(13,23,'#ff2fa0');n(7,23,on(TH.compass));n(0,27,lum(num)>95?'#000':'#fff');n(0,22,num);
+    text('MPH',236,338,40,'#ff2fa0');text('MPH',233,335,40,acc);text('TOP 51',233,383,30,ink);
+  }else{
+    const bar=(w,col,al=1)=>{g.globalAlpha=al;g.fillStyle=col;g.beginPath();g.roundRect(59,300,w,30,15);g.fill();g.globalAlpha=1};
+    text('42',228,184,232,num);bar(348,ink,.2);bar(208,acc);g.fillStyle=ink;g.fillRect(310,294,8,42);
+    text('mph',186,366,38,acc);g.font='700 30px system-ui';g.fillStyle=ink;g.fillText('Top 51',292,366);
+  }
+})}
+function lookDraw(){
+  const mark=(k,v)=>document.querySelectorAll(`[data-${k}]`).forEach(b=>{const on=+b.dataset[k]===v&&conn();b.classList.toggle('on',on);b.setAttribute('aria-checked',on)});
+  mark('look',look);mark('dial',dial);
+  $('dialBox').hidden=!conn()||look!==0;$('dialNameL').hidden=dial!==1;
+  $('dialSt').textContent=dial===null?'The 1996 dial needs speedo software 0.7.6 or newer.':dial?'Only the speed page changes. The needle stops at 60 mph.':'';
+  $('lookSt').textContent=!conn()?'Connect to the speedo to choose a theme.':look===null&&fwDevice?'Choosing a theme needs speedo software 0.7.0 or newer. This one has '+fwDevice+'.':'';
 }
-syncSliders();drawPreview();
+document.querySelectorAll('[data-look]').forEach(b=>b.onclick=async()=>{
+  const v=+b.dataset.look,name=b.innerText.trim();
+  if(!conn())return shell.toast('Connect to the speedo first');
+  if(look===null)return shell.toast('This speedo needs an update first');
+  if(v===look)return;
+  try{await send({t:'look',v});look=v;lookDraw();shell.toast(name+' is on the speedo')}catch(e){shell.toast('Not sent: '+e.message)}
+});
+document.querySelectorAll('[data-dial]').forEach(b=>b.onclick=async()=>{
+  const v=+b.dataset.dial;
+  if(!conn())return shell.toast('Connect to the speedo first');
+  if(dial===null)return shell.toast('This speedo needs an update first');
+  if(v===dial)return;
+  try{await send({t:'dial',v});dial=v;lookDraw();shell.toast(v?'The 1996 dial is on the speedo':'The bar is on the speedo')}catch(e){shell.toast('Not sent: '+e.message)}
+});
+$('dialName').onchange=async()=>{
+  const name=$('dialName').value.replace(/[\u2018\u2019]/g,"'").replace(/[^ -~]/g,'').trim();$('dialName').value=name;if(name===dialName)return;   // what the speedo's lettering can write
+  try{await send({t:'dial',v:dial,name});dialName=name;shell.toast('Saved on the speedo')}catch(e){shell.toast('Not sent: '+e.message)}
+};
+syncSliders();drawPreview();lookDraw();
 
 // ---- Notifications + quick controls -----------------------------------------------
 const told=(o,ok)=>send(o).then(()=>shell.toast(ok),e=>shell.toast('Not sent: '+e.message));

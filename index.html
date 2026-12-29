@@ -3,7 +3,7 @@
 <meta name="color-scheme" content="light"><meta name="theme-color" content="#ffffff">
 <title>JetSki Speedo – Companion</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=9">
 </head><body data-link="off">
 <!-- Icons, used as <svg class="i"><use href="#i-..."/></svg> -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -104,7 +104,7 @@
   <h1>Settings</h1>
   <div class="rows">
     <button data-open="p-skis" class="appOnly"><svg class="i"><use href="#i-ski"/></svg><span>My jet skis<small id="setSkis">Switch, add, name, remove</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
-    <button data-open="p-colours"><svg class="i"><use href="#i-col"/></svg><span>Speedo colours<small>Logo, background, speed, compass</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+    <button data-open="p-colours"><svg class="i"><use href="#i-col"/></svg><span>Speedo theme<small>Calm or Neon '89, and your colours</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
     <button data-open="p-calls" class="appOnly"><svg class="i"><use href="#i-bell"/></svg><span>Calls and messages<small>Show them on the speedo</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
     <button data-open="p-map"><svg class="i"><use href="#i-map"/></svg><span>Map on the speedo<small>Area, detail, automatic sending</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
   </div>
@@ -123,8 +123,22 @@
 
 <main class="screen page appOnly" id="p-ride" data-title="Ride"><div id="rideMap"></div><div class="pad" id="rideBody"></div></main>
 
-<main class="screen page" id="p-colours" data-title="Speedo colours"><div class="pad">
-  <canvas id="tprev" width="440" height="440"></canvas>
+<main class="screen page" id="p-colours" data-title="Speedo theme"><div class="pad">
+  <div class="looks" role="radiogroup" aria-label="Theme">
+    <button data-look="0" role="radio" aria-checked="false"><canvas width="400" height="400"></canvas><span>Calm</span></button>
+    <button data-look="1" role="radio" aria-checked="false"><canvas width="400" height="400"></canvas><span>Neon '89</span></button>
+  </div>
+  <p class="mut" id="lookSt"></p>
+  <div id="dialBox" hidden>
+    <h2>Speed page</h2>
+    <div class="looks" role="radiogroup" aria-label="Speed page">
+      <button data-dial="0" role="radio" aria-checked="false"><canvas width="400" height="400"></canvas><span>Bar</span></button>
+      <button data-dial="1" role="radio" aria-checked="false"><img src="dial.png" width="400" height="400" alt=""><span>1996 dial</span></button>
+    </div>
+    <p class="mut" id="dialSt"></p>
+    <label class="field" id="dialNameL" hidden>Words on the dial<input id="dialName" type="text" maxlength="19" autocomplete="off" placeholder="Nothing"></label>
+  </div>
+  <h2>Colours</h2>
   <div class="chips"><button data-t="logo" class="on">Logo</button><button data-t="bg">Background</button><button data-t="compass">Compass</button><button data-t="speed">Speed</button><button data-t="wpt">Waypoint</button></div>
   <div class="sw" id="swatches"></div>
   <label class="slide">Hue<input type="range" id="tH" min="0" max="360"></label>
@@ -233,8 +247,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pako@1.0.11/dist/pako.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.js"></script>
-<script src="ble.js?v=7"></script>
-<script src="shell.js?v=7"></script>
-<script src="app.js?v=7"></script>
-<script src="update.js?v=7"></script>
+<script src="ble.js?v=9"></script>
+<script src="shell.js?v=9"></script>
+<script src="app.js?v=9"></script>
+<script src="update.js?v=9"></script>
 </body></html>
