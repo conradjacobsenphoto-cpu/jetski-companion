@@ -1,7 +1,7 @@
 {
-  "version": "0.7.8",
-  "file": "speedo-0.7.8.bin",
-  "size": 2011264,
-  "sha256": "5891f55429b5811e2520c04322a2da93c426fd01c519d784b7a943c84e188c58",
-  "notes": "New speed page for the Calm theme: a white dial with a needle, like a 1996 ski's. Choose it under Settings, Speedo theme (needs app 1.7). The needle stops just past 60 mph."
+  "version": "0.7.11",
+  "file": "speedo-0.7.11.bin",
+  "size": 2017120,
+  "sha256": "6442f614dfbf5940615aeabf2aca99826837caa85bc151e1c27771002360c73f",
+  "notes": "Faster GPS start after the ski was off: the speedo remembers where it was and gets the time from a paired iPhone nearby. The first ride after the update can still be slow. Android phones will help too with a later app version."
 }
